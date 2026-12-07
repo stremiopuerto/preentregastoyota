@@ -1,4 +1,4 @@
-{ "id": "./", "name": "Team Preentregas", "short_name": "Team Preentregas", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#d7001b", "theme_color": "#d7001b",
+{ "id": "./", "name": "Team Preentregas", "short_name": "Team Preentregas", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#eceef1", "theme_color": "#eceef1",
   "icons": [
     { "src": "lavadero-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "lavadero-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

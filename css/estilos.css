@@ -423,3 +423,42 @@ header .hdr .swap{height:40px;border-radius:20px;padding:0 14px}
   .main > .top:first-child h1{font-size:18px}
 }
 .mdnav .arr{background:#fff;border:1px solid var(--line);border-radius:12px;font-size:22px;font-weight:900;color:var(--ink);cursor:pointer}
+/* ===== v20 · Paleta D: Plata claro ===== */
+:root{--plata:#eceef1;--plata2:#dfe2e7;--plata3:#c9cdd4}
+body{background:var(--plata)}
+/* Pantalla de inicio */
+.welcome,.welcome.w3{background:var(--plata);color:var(--ink)}
+.w3 .logo3{filter:none;opacity:1;max-height:60px}
+.marca3{background:#fff;border-color:var(--plata3);box-shadow:0 2px 10px #0000000f}
+.marca3 b{color:var(--ink)}.marca3 small{color:var(--mut);opacity:1}
+.w3 h1{color:var(--ink)}.w3 p{color:#4a4a4f;opacity:1}
+.tit3{color:var(--mut);opacity:1}
+.w3 .usr{background:#fff;border:1px solid var(--plata3);color:var(--ink);backdrop-filter:none}
+.w3 .usr:hover{background:#fff;border-color:var(--red)}
+.w3 .usr .av{background:var(--red);color:#fff}
+.w3 .usr .nm small{color:var(--mut);opacity:1}
+.pie3{color:var(--mut)}
+.w3 .instalar{background:var(--ink);color:#fff}
+.w3 .ayuda{color:var(--mut)}
+.seguro3{box-shadow:0 4px 14px #1f9d5533}
+#root > .welcome:not(.w3){background:var(--plata);color:var(--ink)}
+/* Cabecera de la app */
+header{background:#fff;color:var(--ink);border-bottom:1px solid var(--plata3)}
+header .back{color:var(--ink)}
+.me{background:var(--plata);color:var(--ink)}
+.sbtn{border:1px solid var(--plata3)!important}
+.tabs{background:#fff}
+/* Menú lateral de la web */
+.side{background:var(--plata2);color:var(--ink);border-right:1px solid var(--plata3)}
+.side h2 small{color:var(--mut);opacity:1}
+.side nav button{color:#3d3d42}
+.side nav button:hover{background:#ffffff99}
+.side nav button.on{background:var(--ink);color:#fff}
+.side .sbox{border:1px solid var(--plata3)}
+.side nav.abajo{border-top-color:var(--plata3)}
+.side nav button.nwa{background:#e6f6ec;border-color:#1f9d55;color:#137a3e}
+.side nav button.nwa.on{background:#1f9d55;color:#fff;box-shadow:0 0 12px #1f9d5555}
+.side nav button.ntaxi{background:#e3edfc;border-color:#3b7fe0;color:#1f5fbf}
+.side nav button.ntaxi.on{background:#3b7fe0;color:#fff;box-shadow:0 0 12px #3b7fe055}
+.side .me{background:#fff;color:var(--ink)}
+.live.off{background:#a0a0a8}
