@@ -94,26 +94,26 @@ async function render() {
   if (S.view === "pend") return renderPendApp();
   if (S.view === "hist") return renderHistApp();
 }
-const hdr = (t, back) => (F.enPrueba() ? `<div class="prueba">MODO PRUEBA · hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "") + `${esAdmin() && back !== "volver" ? `<div class="swapbar"><span>Estás en la <b>app del lavadero</b></span><button class="swap" data-a="web">Ir a la web ›</button></div>` : ""}<header>${back === "volver" ? `<button class="back" data-a="volver">‹</button>` : ""}<h1 style="flex:1">${esc(t)}</h1><div class="hdr"><button class="sbtn" data-a="buscar" aria-label="Buscar">${ICO_LUPA}</button><button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div></header>`;
+const hdr = (t, back) => (F.enPrueba() ? `<div class="prueba">MODO PRUEBA · hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "") + `<header>${back === "volver" ? `<button class="back" data-a="volver">‹</button>` : ""}<h1 style="flex:1">${esc(t)}</h1><div class="hdr">${esAdmin() ? `<button class="swap" data-a="web" title="Ir a la web">WEB</button>` : ""}<button class="sbtn" data-a="buscar" aria-label="Buscar">${ICO_LUPA}</button><button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div></header>`;
 
 // ---------------- Login ----------------
+const ICO_VIRUS = '<svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#fff" stroke-linecap="round"><g stroke-width="2"><circle cx="16" cy="16" r="5.2" fill="#fff"/><path d="M16 7.5v3.3M16 21.2v3.3M7.5 16h3.3M21.2 16h3.3M10 10l2.3 2.3M19.7 19.7l2.3 2.3M22 10l-2.3 2.3M12.3 19.7L10 22"/></g><circle cx="16" cy="16" r="13.5" stroke-width="2.8"/><path d="M6.5 25.5l19-19" stroke-width="2.8"/></svg>';
 const ICO_ESCUDO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 function renderLogin() {
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
-  const persona = (u, i) => `<button class="usr" data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><span class="nm"><b>${esc(u.nombre)}</b><small>${u.pin ? "Entrar con PIN" : u.d}</small></span><span class="fl">›</span></button>`;
+  const persona = (u, i) => `<button class="usr" data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><span class="nm"><b>${esc(u.nombre)}</b><small>${u.pin ? "PIN" : u.d}</small></span></button>`;
   const lav = USUARIOS.map((u, i) => [u, i]).filter(([u]) => u.pin), ofi = USUARIOS.map((u, i) => [u, i]).filter(([u]) => !u.pin);
-  $("#root").innerHTML = `<div class="login2">
-  <div class="lgtop"><img src="logo.png" alt="Hispaljarafe Toyota" onerror="this.remove()"><span class="lgv">v${window.VERSION || "?"}</span></div>
-  <div class="lgcard">
-    <div class="lghead"><img src="lavadero-192.png" alt=""><div><h1>Team Preentregas</h1><p>Preparación y entrega de vehículos · Camas</p></div></div>
-    <div class="lgsec">Lavadero y preparación</div>${lav.map(([u, i]) => persona(u, i)).join("")}
-    <div class="lgsec">Oficina</div>${ofi.map(([u, i]) => persona(u, i)).join("")}
-    <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Instalar en este móvil</button>
-    ${ios ? `<p class="ayuda">En iPhone: <b>Compartir</b> → <b>Añadir a pantalla de inicio</b></p>` : ""}
-  </div>
-  <div class="lgseg">${ICO_ESCUDO.replace('stroke="#fff"', 'stroke="#1f9d55"')}<span><b>Conexión segura y cifrada</b> · libre de virus · no se descarga ningún archivo</span></div>
-  <p class="lglema">Cada entrega es nuestra carta de presentación.</p>
-  <p class="lgpie">Hispaljarafe · Nimo Gordillo Aljarafe S.L. · Uso interno</p>
+  $("#root").innerHTML = `<div class="welcome w3">
+  <img class="logo3" src="logo.png" alt="Hispaljarafe Toyota" onerror="this.remove()">
+  <div class="marca3"><img src="lavadero-192.png" alt=""><div><b>TEAM PREENTREGAS</b><small>Preparación y entrega · Camas · v${window.VERSION || "?"}</small></div></div>
+  <h1>Cada entrega es nuestra carta de presentación</h1>
+  <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
+  <div class="grupo3"><div class="tit3">Lavadero y preparación</div><div class="who3">${lav.map(([u, i]) => persona(u, i)).join("")}</div></div>
+  <div class="grupo3"><div class="tit3">Oficina</div><div class="who3">${ofi.map(([u, i]) => persona(u, i)).join("")}</div></div>
+  <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Instalar en este móvil</button>
+  ${ios ? `<p class="ayuda">En iPhone: <b>Compartir</b> → <b>Añadir a pantalla de inicio</b></p>` : ""}
+  <div class="seguro3">${ICO_VIRUS}<div><b>Libre de virus · conexión segura</b><span>No se descarga ni se instala ningún archivo</span></div></div>
+  <p class="pie3">Hispaljarafe · Nimo Gordillo Aljarafe S.L. · Uso interno</p>
 </div>`;
 }
 function pedirClave(i) {
@@ -270,8 +270,8 @@ async function renderWeb() {
   if (!todos.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = M.arriba[0][0];
   // 1) el menú aparece al instante; 2) el contenido cuando llegan los datos
   if (!$("#root > .web")) $("#root").innerHTML = `<div class="web"><div class="side"></div><div class="main"></div></div>`;
-  $(".side").innerHTML = `<h2>Team Preentregas <small>v${window.VERSION || "?"}</small></h2>${esAdmin() ? `<button class="swap" data-a="app">Ir a la app del lavadero ›</button>` : ""}
-  <button class="sbox" data-a="buscar">${ICO_LUPA}<span>Buscar cliente, bastidor, matrícula, OR…</span></button>
+  $(".side").innerHTML = `<h2>Team Preentregas <small>v${window.VERSION || "?"}</small></h2>
+  <div class="sfila"><button class="sbox" data-a="buscar">${ICO_LUPA}<span>Buscar…</span></button>${esAdmin() ? `<button class="swap" data-a="app" title="Ir a la app del lavadero">APP</button>` : ""}</div>
   <nav>${M.arriba.map(navBtn).join("")}</nav>
   <nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? navBtn(["aj", "Ajustes"]) : ""}</nav>
   <button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button>`;

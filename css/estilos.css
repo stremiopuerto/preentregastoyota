@@ -349,3 +349,31 @@ td.docsc{white-space:nowrap}
 .lgseg svg{flex:none}.lgseg b{color:#16803f}
 .lglema{margin:22px 0 4px;font-size:14px;font-style:italic;color:#55555a}
 .lgpie{margin:0;font-size:11px;color:#9a9aa0}
+/* --- v16 --- */
+.swap{background:var(--red);color:#fff;border:0;border-radius:10px;font-size:13px;font-weight:900;letter-spacing:.8px;cursor:pointer;padding:0 12px;height:38px;flex:none;width:auto;margin:0}
+header .hdr .swap{height:40px;border-radius:20px;padding:0 14px}
+.side .sfila{display:flex;gap:6px;margin:0 0 16px}
+.side .sfila .sbox{margin:0;flex:1;min-width:0}
+.side .sfila .swap{height:auto;border-radius:10px}
+@media(max-width:760px){.side .sfila{margin:0;order:2}.side .sfila .sbox{flex:none}.side .sfila .swap{height:36px}}
+.w3{padding:30px 18px 26px}
+.w3 .logo3{max-height:52px;max-width:220px;filter:brightness(0) invert(1);opacity:.95;margin-bottom:22px}
+.marca3{display:flex;align-items:center;gap:12px;background:#ffffff1a;border:1px solid #ffffff33;border-radius:40px;padding:6px 18px 6px 6px}
+.marca3 img{width:44px;height:44px;border-radius:50%;box-shadow:0 3px 10px #0004}
+.marca3 b{display:block;font-size:14px;letter-spacing:2.5px}
+.marca3 small{display:block;font-size:11px;opacity:.8;margin-top:1px}
+.w3 h1{font-size:30px;margin:28px 0 10px}
+.w3 p{margin-bottom:22px}
+.grupo3{width:100%;max-width:440px;margin-top:8px}
+.tit3{font-size:11px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;opacity:.75;margin:10px 4px 8px}
+.who3{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.w3 .usr{display:flex;align-items:center;gap:10px;background:#ffffff14;border:1px solid #ffffff2e;border-radius:40px;padding:6px 12px 6px 6px;color:#fff;cursor:pointer;text-align:left;width:100%;backdrop-filter:blur(4px)}
+.w3 .usr:hover{background:#ffffff2a}
+.w3 .usr .av{width:38px;height:38px;font-size:13px;flex:none;background:#fff;color:var(--red)}
+.w3 .usr .nm b{display:block;font-size:14px;line-height:1.15}
+.w3 .usr .nm small{font-size:11px;opacity:.75}
+.seguro3{display:flex;align-items:center;gap:12px;background:#1f9d55;color:#fff;border-radius:16px;padding:10px 16px;margin-top:22px;max-width:440px;width:100%;box-shadow:0 6px 20px #0005}
+.seguro3 svg{flex:none}
+.seguro3 b{display:block;font-size:14.5px}.seguro3 span{display:block;font-size:12px;opacity:.9}
+.pie3{font-size:11px!important;opacity:.6!important;margin:16px 0 0!important}
+.side .sfila .swap{height:40px;align-self:center}
