@@ -269,14 +269,16 @@ const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero 
 const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
 const bannerPrueba = () => F.enPrueba() ? `<div class="prueba">MODO PRUEBA · la app cree que hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "";
 async function renderWeb() {
-  const M = MENU(), todos = [...M.arriba, ...M.abajo];
+  const M = MENU(), movil = innerWidth < 760;
+  if (movil && esAdmin()) M.arriba = [...M.arriba, ["aj", "Ajustes"]];
+  const todos = [...M.arriba, ...M.abajo];
   if (!todos.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = M.arriba[0][0];
   // 1) el menú aparece al instante; 2) el contenido cuando llegan los datos
   if (!$("#root > .web")) $("#root").innerHTML = `<div class="web"><div class="side"></div><div class="main"></div></div>`;
   $(".side").innerHTML = `<h2>Team Preentregas <small>v${window.VERSION || "?"}</small></h2>
   <div class="sfila"><button class="sbox" data-a="buscar">${ICO_LUPA}<span>Buscar…</span></button>${esAdmin() ? `<button class="swap" data-a="app" title="Ir a la app del lavadero">APP</button>` : ""}</div>
   <nav>${M.arriba.map(navBtn).join("")}</nav>
-  <nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? navBtn(["aj", "Ajustes"]) : ""}</nav>
+  ${movil ? "" : `<nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? navBtn(["aj", "Ajustes"]) : ""}</nav>`}
   <button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button>`;
   const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, hist: webHist, aj: webAjustes };
   const turno = S._turno = (S._turno || 0) + 1, vista = S.wview;
@@ -303,6 +305,15 @@ function festSel(d) {
 async function webPlan() {
   const edit = esAdmin(), seg = S.perfil.rol === "seguros";
   const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
+  const movil = innerWidth < 760;
+  const headM = `<div class="mhead"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>
+    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
+  const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
+  if (S.pview === "sem" && movil) {
+    const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
+    return headM + dnavM(`<b>Semana</b><span>${F.corta(W[0]).slice(0, 5)} – ${F.corta(W[4]).slice(0, 5)}</span>`, 7) + W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora));
+      return `<button class="mwd ${d === F.hoy() ? "hoy" : ""} ${fe === "completo" ? "fest" : ""}" data-a="irdia" data-d="${d}"><b>${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}</b><span>${fe ? "FESTIVO" + (fe === "completo" ? "" : " " + fe) : rs.length ? rs.length + " entrega" + (rs.length > 1 ? "s" : "") : "Sin entregas"}</span>${rs.map(c => `<small>${esc(c.entrega_hora)}h · ${esc(c.modelo)} · ${esc((c.cliente || "").toUpperCase())}</small>`).join("")}</button>`; }).join("");
+  }
   if (S.pview === "sem") {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
     return head + `<div class="dnav"><button class="arr" data-a="dmove" data-n="-7">‹</button><b>Semana ${F.corta(W[0])} – ${F.corta(W[4])}</b><button class="arr" data-a="dmove" data-n="7">›</button></div>
@@ -337,7 +348,7 @@ async function webPlan() {
     const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h));
       return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
     const cuerpoM = fe === "finde" ? `<div class="empty"><b>Fin de semana</b></div>` : fe === "completo" && !L.length ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>` : grupo("MAÑANA", false) + grupo("TARDE", true);
-    return head + `<div class="dnav"><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button>${S.pday !== F.hoy() ? `<button class="ghost" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>${expoHTML}${cuerpoM}`;
+    return headM + dnavM(`<b>${S.pday === F.hoy() ? "Hoy · " : ""}${F.diaSemana(S.pday)}</b><span>${F.corta(S.pday)}${fe && fe !== "finde" ? " · FESTIVO" : ""}</span>`, 1) + expoHTML + cuerpoM;
   }
   const cuerpo = fe === "finde" ? `<div class="empty"><b>Fin de semana</b>Sin entregas</div>`
     : fe === "completo" ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>${L.length ? `<div class="note">Ojo: hay ${L.length} cita${L.length > 1 ? "s" : ""} puesta${L.length > 1 ? "s" : ""} este día.</div>` + tabla : ""}` : tabla;
