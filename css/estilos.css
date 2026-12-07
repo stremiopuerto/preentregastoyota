@@ -290,3 +290,36 @@ td.docsc{white-space:nowrap}
 /* visor a media pantalla en ordenador */
 @media(min-width:900px){#visorx{background:#0006}#visorx .vx{left:auto;right:12px;width:min(50vw,820px)}}
 .welcome .appico{width:64px;height:64px;border-radius:16px;margin:4px 0 12px;box-shadow:0 6px 18px #0005}
+/* --- Web en el móvil --- */
+@media(max-width:760px){
+  .web{flex-direction:column}
+  .side{position:sticky;top:0;z-index:60;width:auto;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px 6px}
+  .side h2{margin:0;font-size:15px;flex:1}
+  .side .sbox{width:40px;height:36px;margin:0;padding:0;justify-content:center;flex:none}
+  .side .sbox span{display:none}
+  .side .me{margin:0!important;padding:4px 8px;flex:none}
+  .side nav,.side nav.abajo{order:5;display:flex;gap:4px;width:100%;overflow-x:auto;margin:0;padding:2px 0 2px;border:0;scrollbar-width:none}
+  .side nav.abajo{order:6}
+  .side nav button{white-space:nowrap;width:auto;padding:7px 10px;font-size:13px;margin:0!important;flex:none}
+  .main{padding:10px}
+  .top{flex-wrap:wrap;gap:8px}.top h1{font-size:20px}
+  .dnav b{min-width:0;font-size:15px}.dnav{gap:6px}
+  .drop{padding:12px;font-size:13px}
+  .day{overflow:visible}
+  .day table,.day tbody,.day tr,.day td{display:block;width:auto}
+  .day th{display:none}
+  .day tr{padding:6px 10px;border-bottom:1px solid var(--line)}
+  .day td{border:0;padding:2px 0;white-space:normal;text-align:left}
+  .day td[data-l]::before{content:attr(data-l);display:inline-block;min-width:96px;font-size:10.5px;font-weight:800;letter-spacing:.3px;color:var(--mut);text-transform:uppercase}
+  .day td:empty{display:none}
+  .day tr.cita{position:relative;padding:10px 12px}
+  .day td.h{font-size:17px;font-weight:900;margin-bottom:2px}
+  .day td.pencell{position:absolute;top:8px;right:10px}
+  .day tr.cita .acts2{margin-top:6px}
+  .day tr.free td{display:inline;padding:0 6px 0 0}
+  .day tr.turno td,.festrow td{padding:6px 0}
+  .week{grid-template-columns:1fr}
+  .wcol{min-height:0}
+  #visorx .vx{inset:0;border-radius:0}
+  .sheet.big{max-width:none}
+}
