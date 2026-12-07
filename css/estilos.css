@@ -323,3 +323,29 @@ td.docsc{white-space:nowrap}
   #visorx .vx{inset:0;border-radius:0}
   .sheet.big{max-width:none}
 }
+/* --- v15: cambio rápido y pantalla inicial corporativa --- */
+.swap{background:var(--red);color:#fff;border:0;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:800;cursor:pointer;margin:0 0 14px;width:100%;text-align:left}
+.swapbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--red);color:#fff;padding:7px 12px;font-size:12.5px}
+.swapbar .swap{width:auto;margin:0;background:#fff;color:var(--red);padding:6px 11px}
+@media(max-width:760px){.side .swap{order:4;width:auto;margin:0;padding:7px 10px;font-size:12px}}
+.login2{min-height:100vh;background:linear-gradient(180deg,#fff 0,#fff 170px,#f2f2f4 170px);display:flex;flex-direction:column;align-items:center;padding:0 16px 30px;color:var(--ink)}
+.lgtop{width:100%;max-width:460px;display:flex;justify-content:space-between;align-items:center;padding:18px 4px 14px;border-bottom:3px solid var(--red)}
+.lgtop img{height:46px}
+.lgv{font-size:11px;color:var(--mut);font-weight:700}
+.lgcard{width:100%;max-width:460px;background:#fff;border-radius:16px;box-shadow:0 8px 30px #0000001a;margin-top:22px;padding:18px 16px 14px}
+.lghead{display:flex;gap:14px;align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.lghead img{width:54px;height:54px;border-radius:13px}
+.lghead h1{margin:0;font-size:21px;letter-spacing:-.2px}
+.lghead p{margin:3px 0 0;font-size:13px;color:var(--mut)}
+.lgsec{font-size:11px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:var(--mut);margin:16px 2px 6px}
+.usr{display:flex;align-items:center;gap:12px;width:100%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:6px 0;cursor:pointer;text-align:left}
+.usr:hover{border-color:var(--red);background:#fff8f8}
+.usr .av{width:38px;height:38px;font-size:14px;background:var(--red);color:#fff;flex:none}
+.usr .nm{flex:1}.usr .nm b{display:block;font-size:15px}.usr .nm small{color:var(--mut);font-size:12px}
+.usr .fl{font-size:22px;color:#c0c0c6;font-weight:300}
+.login2 .instalar{width:100%;margin-top:12px;background:var(--ink);color:#fff}
+.login2 .ayuda{font-size:12.5px;color:var(--mut);text-align:center;margin:10px 0 0}
+.lgseg{display:flex;align-items:center;gap:9px;max-width:460px;width:100%;margin-top:14px;font-size:12.5px;color:#3a3a3e;background:#eaf7ef;border:1px solid #bfe6cd;border-radius:10px;padding:9px 12px}
+.lgseg svg{flex:none}.lgseg b{color:#16803f}
+.lglema{margin:22px 0 4px;font-size:14px;font-style:italic;color:#55555a}
+.lgpie{margin:0;font-size:11px;color:#9a9aa0}
