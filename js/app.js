@@ -536,7 +536,8 @@ async function revisar(tipo, d, r, fin) {
     if (!d.bastidor) av.push("No he podido leer el bastidor. Escríbelo (pulsa «Ver documento»).");
     else if (d.bastidor.length !== 17) av.push(`El bastidor leído tiene ${d.bastidor.length} caracteres (deberían ser 17). Revísalo.`);
     if (tipo === "or" && !d.or_num) av.push("No he podido leer el número de OR.");
-    if (!d.cliente) av.push("No he podido leer el nombre del cliente.");
+    else if (tipo === "or" && !/^\d{5}$/.test(d.or_num)) av.push(`Revisa el nº de OR: he leído «${esc(d.or_num)}» y suelen tener 5 cifras.`);
+    if (!d.cliente && !d.sinCliente) av.push("No he podido leer el nombre del cliente.");
     if (!d.modelo) av.push("No he podido leer el modelo.");
     if (tipo === "permiso" && !d.matricula) av.push("No he podido leer la matrícula.");
     if (tipo === "or" && d.nCabeceras > d.nOps) av.push(`La OR tiene ${d.nCabeceras} operaciones y solo he leído ${d.nOps}. Revisa los accesorios con «Ver documento».`);
@@ -549,7 +550,7 @@ async function revisar(tipo, d, r, fin) {
   };
   const valores = (sel) => {
     const ex = sel?.coche, { oficial } = dudasDe(sel);
-    return { cliente: (d.cliente || ex?.cliente || "").toUpperCase(), modelo: oficial ? oficial.modelo : d.modelo || ex?.modelo || "", motor: oficial ? oficial.motor : d.motor,
+    return { cliente: (d.cliente || ex?.cliente || (d.sinCliente ? "HISPALJARAFE (SIN CLIENTE EN LA OR)" : "")).toUpperCase(), modelo: oficial ? oficial.modelo : d.modelo || ex?.modelo || "", motor: oficial ? oficial.motor : d.motor,
       bastidor: d.bastidor || ex?.bastidor || "", x: tipo === "or" ? d.or_num : d.matricula, renting: d.renting || ex?.renting || "", comercial: d.comercial || ex?.comercial || "",
       tipo: d.tipo, accesorios: d.accesorios || [], telefono: d.telefono || ex?.telefono || "", motor_ok: !!(oficial || d.motorSeguro || !DUDOSOS.includes(oficial ? oficial.modelo : d.modelo)) };
   };

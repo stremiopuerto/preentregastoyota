@@ -167,49 +167,66 @@ export function leerOR(paginas) {
   const t = paginas[idx];
   const or_num = (t.match(/TDN-?\s?\d{2}\s+(\d{4,6})/) || [])[1] || "";
   const bastidor = buscarBastidor(t) || buscarBastidor(paginas.join("\n"));
-  // Cliente: "contacto de referencia" (OR de taller) o el primer cliente
+  // Cliente: "contacto de referencia" (OR de taller) o el primer cliente. La línea buena es "Nombre - Dirección, CP - Pueblo"
   let cliente = "";
   const ref = t.split(/contacto de referencia\)?/i)[1];
-  const bloque = ref || t.split(/NOMBRE\s*-\s*APELLIDOS[^\n]*\n/i)[1] || "";
-  const linea = (ref ? ref.split(/NOMBRE\s*-\s*APELLIDOS[^\n]*\n/i)[1] || ref : bloque).split("\n").find(l => l.trim());
-  if (linea) cliente = linea.trim().replace(/^Sr[a]?\.?\s+/i, "").split(/\s+-\s+/)[0].trim();
+  const zona = (ref || t.split(/NOMBRE\s*-\s*APELLIDOS[^\n]*\n/i)[1] || "").split("\n").slice(0, 8);
+  const lineaCli = zona.find(l => /\s-\s.*\d{5}/.test(l) && !/^(MATR|FECHA|NOMBRE|E-MAIL)/i.test(l.trim())) || zona.find(l => l.trim() && !/^(MATR|FECHA|NOMBRE|E-MAIL|NOMBRE)/i.test(l.trim())) || "";
+  cliente = lineaCli.trim().replace(/^(Sr[a]?\.?|D\.|Dña\.?|FA)\s+/i, "").split(/\s+-\s+/)[0].trim();
+  if (!cliente) { const m = t.match(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,4}?)\s+Toyota\b/m); if (m) cliente = m[1]; }   // hoja resumen
+  const sinCliente = /HISPALJARAFE|NIMO GORDILLO/i.test(cliente);
+  if (sinCliente) cliente = "";
   // Modelo y versión
   const mv = (t.split(/MARCA\s*-\s*MODELO\s*-\s*VERSI[OÓ]N[^\n]*\n/i)[1] || "").split("\n").slice(0, 3).join(" ");
-  const modeloTxt = mv || (t.match(/Toyota[^\n]{0,120}/i) || [""])[0];
+  const modeloTxt = mv || (t.match(/Toyota\s+(?:Toyota\s+)?[A-Z][^\n]{0,120}(?:\n[^\n]{0,80})?/) || [""])[0];
   const modelo = modeloNormal(modeloTxt);
   let motor = "normal", motorSeguro = false;
   if (/PLUG-?IN|PHEV/i.test(modeloTxt)) { motor = "enchufable"; motorSeguro = true; }
   if (/ELECTRIC|EL[EÉ]CTRICO|BEV|BZ4X|C-HR\+/i.test(modeloTxt)) { motor = "electrico"; motorSeguro = true; }
   if (motor === "normal" && /HYBRID|H[IÍ]BRIDO|HEV|GASOLINA|DI[EÉ]SEL|D-4D/i.test(modeloTxt)) motorSeguro = true;
-  // Operaciones: se buscan por tres caminos y se juntan (si uno falla por la lectura de imagen, otro lo coge)
-  const ops = [];
+  // ---- Operaciones ----
   const L = t.split("\n").map(l => l.trim()).filter(Boolean);
-  const titulo = s => s.replace(/^[^A-Za-zÁÉÍÓÚÑáéíóúñ]+/, "").replace(/\s+(UD[S5$]|PRECIO|DTO|T\.?\s?IMP).*$/i, "").trim();
-  const valeComoOp = s => (s.match(/[A-ZÁÉÍÓÚÑ]/gi) || []).length >= 4 && !/OPERACI|MANO DE OBRA|^TOTAL|IMPONIBLE|^(ACCESORIO|PREENTREGA)\s*\d*$/i.test(s) && s === s.toUpperCase();
-  L.forEach((l, i) => {
-    let m = l.match(/^(\d{1,2})\s{1,}([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .,*()\/+\-]{3,}?)(\s{2,}|\s+UDS\.|$)/);
-    if (m && !/^\d+\s+(M|MDO)\b/.test(l)) ops.push(m[2].trim());
-    if (/\bUD[S5$]\b/i.test(l)) { const tt = titulo(l); if (valeComoOp(tt)) ops.push(tt); }          // título en la línea de UDS
-    if (/OPERACI[OÓ0]N/i.test(l)) {                                                      // título justo debajo de "Nº OPERACIÓN"
-      const resto = titulo(l.replace(/^.*OPERACI[OÓ0]N\s*/i, ""));
-      const sig = resto && valeComoOp(resto) ? resto : titulo(L[i + 1] || "");
-      if (valeComoOp(sig)) ops.push(sig);
+  const esCab = l => /N.{0,3}OPERACI[OÓ0]N/i.test(l) && !/DETALLES/i.test(l);
+  const esMDO = l => /^M\s*[|l1I]?\s*MD[O0]\b/i.test(l) || /^MD[O0]\b/i.test(l) || /^M\s*[|l1I]?\s*Mano de obra/i.test(l);
+  const esFinOp = l => /Total\s+Imponible\s+Opera/i.test(l);
+  const esTotal = l => /Total\s+Imponible|^TOTAL\b|BASE IMPONIBLE/i.test(l);
+  const limpiaTrozo = l => l.replace(/N.{0,3}OPERACI[OÓ0]N/i, " ").replace(/(^|\s+)UD[S5$]\b.*$/i, "").replace(/^\s*\d{1,2}\s+/, "")
+    .replace(/^(ACCESORIO\s*\d+|PREENTREGA|MARCACAR|OPERACI[OÓ]N)\s+D\s+/i, "").replace(/^D\s+(?=\S)/, "").replace(/^[^A-Za-zÁÉÍÓÚÑ(]+/, "").trim();
+  // 1) Por bloques: todo lo que hay entre el fin de una operación y su línea "M MDO" es el título (puede ocupar varias líneas, encima o debajo de "Nº OPERACIÓN")
+  const bloques = []; let nCabeceras = 0;
+  { const ini = L.findIndex(esCab); let cur = [], trasMDO = false, conNum = false;
+    const cierra = () => { if (cur.length) bloques.push(cur.join(" ")); cur = []; conNum = false; };
+    if (ini >= 0) for (const l of L.slice(ini)) {
+      if (/^TOTAL$|^TOTAL\s+A\s+PAGAR|BASE IMPONIBLE/i.test(l)) break;
+      if (esCab(l)) { nCabeceras++; trasMDO = false; if (conNum) cierra(); }
+      if (esMDO(l)) { cierra(); trasMDO = true; continue; }
+      if (trasMDO) { if (esFinOp(l)) trasMDO = false; continue; }
+      if (esTotal(l)) continue;
+      const numerada = /^[|\s]*\d{1,2}[|\s.]+[A-ZÁÉÍÓÚÑ]/.test(l.replace(/^.*?N.{0,3}OPERACI[OÓ0]N\s*/i, ""));
+      if (numerada && conNum) cierra();                          // falta la línea "M MDO": empieza otra operación
+      const tr = limpiaTrozo(l); if (tr && /[A-ZÁÉÍÓÚÑ]{2,}/.test(tr)) { cur.push(tr); if (numerada) conNum = true; }
     }
-    m = l.match(/^D\s+(.{4,})$/);            // formato orden de reparación
-    if (m) { const prev = L[i - 1] && !/OPERACI|Total|Mano de obra/i.test(L[i - 1]) && /^[A-ZÁÉÍÓÚÑ0-9 ,()\-]+$/.test(L[i - 1]) ? L[i - 1] + " " : ""; ops.push((prev + m[1]).trim()); }
-  });
-  const nCabeceras = L.filter(l => /N.{0,3}OPERACI[OÓ0]N/i.test(l)).length;
-  const clave = o => o.toUpperCase().replace(/[^A-ZÁÉÍÓÚÑ]/g, "");
-  const vistos = new Map();
-  ops.map(o => o.replace(/\s+(UD[S5$]|PRECIO|DTO).*$/i, "").replace(/^[^A-Za-zÁÉÍÓÚÑ]+/, "").trim()).filter(o => o && !/^(PREENTREGA VN\. NO COGER|TOTAL|BASE IMPONIBLE)/i.test(o)).forEach(o => {
-    const k = clave(o); if (!k) return;
-    const igual = [...vistos.keys()].find(x => x.includes(k) || k.includes(x));
-    if (!igual) vistos.set(k, o); else if (k.length > igual.length) { vistos.delete(igual); vistos.set(k, o); }
-  });
-  const limpias = [...vistos.values()];
+    cierra(); }
+  // 2) Hoja resumen "DETALLES DE LA OPERACIÓN" (cuando solo llega esa página)
+  const resumen = [];
+  { const ini = L.findIndex(l => /DETALLES DE LA OPERACI/i.test(l));
+    if (ini >= 0) for (const l of L.slice(ini + 1)) {
+      if (/BASE IMPONIBLE|^TOTAL/i.test(l)) break;
+      let s = l.replace(/\s*-?\d+[.,]\d{2}\s*€?\s*$/, "").replace(/^\S{1,2}\s+/, "").trim();
+      const h = s.length / 2; if (s.length % 2 === 0 && s.slice(0, h) === s.slice(h)) s = s.slice(0, h);   // texto duplicado del PDF
+      if (/[A-ZÁÉÍÓÚÑ]{3,}/.test(s) && !/^\d+$/.test(s)) resumen.push(s);
+    } }
+  // 3) Por patrones sueltos (último recurso)
+  const sueltas = [];
+  L.forEach(l => { const m = l.match(/^(\d{1,2})\s{1,}([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .,*()\/+\-]{3,}?)(\s{2,}|\s+UD[S5$]\.?|$)/); if (m && !/^\d+\s+(M|MDO)\b/.test(l)) sueltas.push(m[2].trim()); });
+  const ops = (bloques.length ? bloques : resumen.length ? resumen : sueltas).map(o => o.replace(/\s{2,}/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/[,;\s]+$/, "").trim()).filter(Boolean);
+  // Una operación puede traer varios accesorios: "PROTECTOR DE MALETERO/MARCACAR", "SILLA…, ALFOMBRILLAS…, CARGADOR"
+  const partes = o => { const r = []; let n = 0, cur = ""; for (const ch of o) { if (ch === "(") n++; if (ch === ")") n--; if (n <= 0 && ch === ",") { r.push(cur); cur = ""; } else cur += ch; } r.push(cur); return r.flatMap(x => x.split(/(?<=[A-ZÁÉÍÓÚÑa-z]{4})\s*\/\s*(?=[A-ZÁÉÍÓÚÑa-z]{4})/)).map(x => x.trim()).filter(x => x.length > 2); };
+  const nOps = ops.length;
   let comercial = "", tipo = "entrega", marcacar = false;
   const accesorios = [];
-  limpias.forEach(o => {
+  const items = ops.flatMap(o => /PREENTREGA|PREPARACI[OÓ]N/i.test(o) ? [o] : partes(o));
+  items.forEach(o => {
     const u = o.toUpperCase();
     if (/PREENTREGA|PREPARACI[OÓ]N/.test(u)) {
       comercial = comercial || detectarComercial(u);
@@ -221,14 +238,15 @@ export function leerOR(paginas) {
       return;
     }
     if (/MARCACAR/.test(u)) { marcacar = true; return; }
-    accesorios.push(o.charAt(0) + o.slice(1).toLowerCase());
+    const a = o.charAt(0) + o.slice(1).toLowerCase();
+    if (!accesorios.some(x => x.toLowerCase() === a.toLowerCase())) accesorios.push(a);
   });
   if (/MALAVER/i.test(t)) tipo = "taxi";
   if (!comercial) comercial = detectarComercial(t.toUpperCase());
   const bola = accesorios.some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a));
   const telefono = ((t.match(/\+?34\s?([6-9](?:\s?\d){8})/) || [])[1] || "").replace(/\s/g, "");
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
-  return { pagina: idx, nOps: limpias.length, nCabeceras, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
+  return { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
 }
 
 function detectarComercial(u) {

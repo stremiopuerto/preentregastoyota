@@ -287,3 +287,5 @@ td.docsc{white-space:nowrap}
 #visorx .visor canvas,#visorx .visor img{display:block;width:100%;margin:0 auto 8px;max-width:none}
 .logobox{background:#fff;border-radius:16px;padding:10px 18px;margin-bottom:16px;box-shadow:0 6px 20px #0003}
 .logobox img{display:block;max-height:58px;max-width:220px}
+/* visor a media pantalla en ordenador */
+@media(min-width:900px){#visorx{background:#0006}#visorx .vx{left:auto;right:12px;width:min(50vw,820px)}}
