@@ -468,7 +468,7 @@ body{background:var(--gris)}
 .welcome.wj{background:#fff;color:#111;padding:0 0 26px}
 .wj .banda{position:relative;width:100%;overflow:hidden;color:#fff;display:flex;flex-direction:column;align-items:center;padding:34px 20px 30px;border-radius:0 0 34px 34px;
   background:linear-gradient(160deg,var(--rojo1) 0%,var(--rojo2) 45%,var(--rojo3) 100%);box-shadow:0 10px 30px #d7001b40}
-.wj .bfoto{position:absolute;inset:0;background:url("fondo.jpg") center 70%/cover no-repeat;opacity:.38;mix-blend-mode:luminosity}
+.wj .bfoto{position:absolute;inset:0;background:url("../fondo.jpg") center 70%/cover no-repeat;opacity:.38;mix-blend-mode:luminosity}
 .wj .banda::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#d7001bcc 0%,#d7001b66 45%,#8e001299 100%);pointer-events:none}
 .wj .banda > *:not(.bfoto){position:relative;z-index:1}
 .wj .logo3{filter:brightness(0) invert(1);opacity:1;max-height:56px;margin-bottom:18px}
@@ -501,3 +501,21 @@ header .me .av{background:#fff;color:var(--rojo2)}
 .side .sfila .swap{background:linear-gradient(135deg,var(--rojo1),var(--rojo3))}
 .side .me{background:var(--gris);color:#111}
 .addb,.btn.redf,.mbtn.rojo{background:linear-gradient(135deg,var(--rojo1),var(--rojo3))!important;border-color:transparent!important}
+/* --- v22: festivos más intensos, foto de fondo y calendario de la app --- */
+.festbig{background:linear-gradient(135deg,#6f4be0,#4a2aa8);color:#fff;box-shadow:inset 0 0 0 1px #ffffff22}
+.festbig small{color:#fff;opacity:.9}
+.festday{border-color:#6f4be0}
+.festrow td{background:#6f4be0!important;color:#fff!important}
+.festrow2 td{background:#e5dcff}
+.wcol.fest{background:#d9ccff;border-color:#6f4be0}
+.wcol .wh span.festtag{background:#6f4be0;color:#fff}
+.festsel.on{background:#6f4be0;border-color:#4a2aa8;color:#fff}
+.mwd.fest{background:#6f4be0;border-color:#4a2aa8;color:#fff}.mwd.fest span{color:#fff}.mwd.fest small{color:#fff}
+.days2 .dsel{position:relative;cursor:pointer}
+.days2 .dsel input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+/* Foto del RAV4: se ve el coche en la parte baja de la banda, fundido con el rojo */
+.wj .banda{padding-bottom:150px}
+.wj .bfoto{background-position:center 62%;opacity:1;mix-blend-mode:normal;-webkit-mask-image:linear-gradient(180deg,transparent 0%,#0006 30%,#000 62%);mask-image:linear-gradient(180deg,transparent 0%,#0006 30%,#000 62%)}
+.wj .banda::after{background:linear-gradient(180deg,#e1001af2 0%,#d7001be0 34%,#b0001670 62%,#8e00121a 82%,#5a000c55 100%)}
+@media(min-width:760px){.wj .banda{padding-bottom:210px}.wj .bfoto{background-position:center 58%}}
+@media(max-width:759px){.wj .bfoto{background-size:150% auto;background-position:42% 100%;-webkit-mask-image:linear-gradient(180deg,transparent 0%,transparent 40%,#000 72%);mask-image:linear-gradient(180deg,transparent 0%,transparent 40%,#000 72%)}.wj .banda{padding-bottom:170px}}

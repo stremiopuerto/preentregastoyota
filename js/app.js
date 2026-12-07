@@ -173,10 +173,10 @@ async function renderPrep() {
   S.cache.prep = { L, T, PD };
   const k = e => L.filter(c => estado(c, T, PD)[0] === e).length;
   $("#root").innerHTML = `<div class="app">${hdr("Preparación", esAdmin() ? "web" : "")}
-  <div class="days2"><button class="arr" data-a="diaMover" data-n="-1" ${S.day <= F.hoy() ? "disabled" : ""}>‹</button><div class="dsel"><b>${S.day === F.hoy() ? "Hoy" : F.diaSemana(S.day)}</b><span>${F.corta(S.day)}${F.festivo(S.day) ? " · FESTIVO" : ""}</span></div><button class="arr" data-a="diaMover" data-n="1">›</button>${S.day !== F.hoy() ? `<button class="hoyb" data-a="dia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>
+  <div class="days2"><button class="arr" data-a="diaMover" data-n="-1" ${S.day <= F.hoy() ? "disabled" : ""}>‹</button><label class="dsel"><b>${S.day === F.hoy() ? "Hoy" : F.diaSemana(S.day)}</b><span>${F.corta(S.day)}${F.festivo(S.day) ? " · FESTIVO" : ""}</span><input type="date" id="apick" min="${F.hoy()}" value="${S.day}"></label><button class="arr" data-a="diaMover" data-n="1">›</button>${S.day !== F.hoy() ? `<button class="hoyb" data-a="dia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>
   <button class="sbar" data-a="buscar">${ICO_LUPA.replace("#1d1d1f", "#6e6e73")}<span>Buscar coche, cliente, matrícula, OR…</span></button>
   <div class="stats"><div class="st"><b>${L.length}</b><span>TOTAL</span></div><div class="st"><b style="color:#55555a">${k("Sin empezar")}</b><span>SIN EMPEZAR</span></div><div class="st"><b style="color:var(--blue)">${k("En curso")}</b><span>EN CURSO</span></div><div class="st"><b style="color:var(--ok)">${k("Terminado")}</b><span>TERMINADOS</span></div><div class="st"><b style="color:var(--bad)">${k("Desperfecto")}</b><span>DESPERF.</span></div></div>
-  <div class="wrap">${L.map(c => tarjeta(c, T, PD)).join("") || `<div class="empty"><b>No hay coches para este día</b></div>`}</div></div>`;
+  <div class="wrap">${L.map(c => tarjeta(c, T, PD)).join("") || `<div class="empty"><b>${F.festivo(S.day) === "completo" ? "FESTIVO" : "No hay coches para este día"}</b></div>`}</div></div>`;
 }
 async function renderFicha() {
   const c = await db.coche(S.cur);
@@ -807,7 +807,12 @@ const A = {
   salir: async () => { if (!confirmar("¿Cerrar sesión?")) return; await db.salir(); S.mode = "login"; S.perfil = null; render(); },
   buscar: buscarUI, web: () => { S.mode = "w"; S.cur = null; render(); }, app: () => { S.mode = "m"; S.view = "prep"; S.cur = null; render(); },
   dia: e => { S.day = e.dataset.d; render(); },
-  diaMover: e => { let d = S.day; const n = +e.dataset.n; do { d = F.sumar(d, n); } while (!F.laborable(d) && d > F.hoy()); S.day = d < F.hoy() ? F.hoy() : d; render(); },
+  diaMover: e => {   // día a día (solo se saltan sábados y domingos); la fecha cambia al instante para no pulsar dos veces
+    let d = S.day; const n = +e.dataset.n; do { d = F.sumar(d, n); } while (F.finde(d));
+    S.day = d < F.hoy() ? F.hoy() : d;
+    const t = $(".days2 .dsel"); if (t) t.innerHTML = `<b>${S.day === F.hoy() ? "Hoy" : F.diaSemana(S.day)}</b><span>${F.corta(S.day)}${F.festivo(S.day) ? " · FESTIVO" : ""}</span>`;
+    clearTimeout(S._dm); S._dm = setTimeout(render, 150);
+  },
   abrir: e => { cerrar(); if (S.perfil.rol === "seguros") return; S.mode = "m"; S.cur = +e.dataset.id; render(); scrollTo(0, 0); },
   volver: () => { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; render(); },
   tarea: e => tocarTarea(e.dataset.t), opt: e => opcionTarea(e.dataset.t, e.dataset.o),
@@ -862,6 +867,7 @@ document.addEventListener("change", e => {
   }
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "dpick" && el.value) { S.pday = el.value; render(); }
+  if (el.id === "apick" && el.value) { S.day = el.value < F.hoy() ? F.hoy() : el.value; render(); }
   if (el.id === "festSel") marcarFestivo(el.value);
   if (el.id === "hpick" && el.value) { S.hday = el.value; render(); }
   if (el.classList.contains("ajimg") && el.files[0]) subirInfografia(el.dataset.m, el.files[0]);
