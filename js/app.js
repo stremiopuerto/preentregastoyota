@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor, trabajadorOCR } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -100,7 +100,7 @@ const hdr = (t, back) => (F.enPrueba() ? `<div class="prueba">MODO PRUEBA · hoy
 const ICO_ESCUDO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 function renderLogin() {
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
-  $("#root").innerHTML = `<div class="welcome"><img class="logo" src="logo.png" alt="" onerror="this.remove()"><div class="brand">TEAM PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
+  $("#root").innerHTML = `<div class="welcome"><div class="logobox"><img src="logo.png" alt="Hispaljarafe Toyota" onerror="this.parentNode.remove()"></div><div class="brand">TEAM PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
   <div class="seguro">${ICO_ESCUDO}<div><b>Web segura · libre de virus</b><span>Conexión cifrada. No se descarga ni se instala ningún archivo.</span></div></div>
   <h1>Cada entrega es nuestra carta de presentación</h1>
   <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
@@ -222,13 +222,7 @@ async function guardarDesperfecto() {
   const c = S.cache.ficha.c, txt = $("#dt").value.trim() || "Sin descripción";
   await intento(async () => { const path = `coche_${c.id}/${Date.now()}.jpg`; await db.subirFoto(path, await comprimir(f)); await db.crearPendiente(c.id, "def", txt, path); cerrar(); toast("Aviso enviado a Miguel"); renderFicha(); });
 }
-async function verDoc(path, foto) {
-  modal(`<h2>${foto ? "Foto" : "Documento"}</h2><div id="visor" class="visor"><p>Cargando…</p></div><button class="btn grey" style="width:100%;margin-top:10px" data-a="cerrar">Cerrar</button>`, true);
-  await intento(async () => {
-    if (foto) { const u = await db.urlFoto(path); $("#visor").innerHTML = `<img src="${esc(u)}" style="width:100%;border-radius:10px">`; }
-    else await pintarPDF(await db.urlDoc(path), $("#visor"));
-  }, "No se pudo abrir");
-}
+function verDoc(path, foto) { return abrirVisor(() => foto ? db.urlFoto(path) : db.urlDoc(path), foto ? "Foto" : /permiso/.test(path) ? "Permiso de circulación" : "Orden de reparación", foto); }
 
 // ---------------- APP: Pendientes ----------------
 async function datosPend() {
@@ -258,9 +252,9 @@ async function renderHistApp() {
 
 // ---------------- WEB ----------------
 const MENU = () => S.perfil.rol === "admin"
-  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"]], abajo: [["pend", "Pendientes"], ["hist", "Historial"]] }
+  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
   : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning"]], abajo: [] };
-const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : "";
+const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : '<i class="live off" title="Lavadero cerrado (trabaja L–V de 07 a 15h)"></i>';
 const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
 const bannerPrueba = () => F.enPrueba() ? `<div class="prueba">MODO PRUEBA · la app cree que hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "";
 async function renderWeb() {
@@ -285,6 +279,7 @@ const lapiz = (accion, id, t = "Editar") => `<button class="pen" data-a="${accio
 const MOTOR = { normal: "Gasolina / híbrido", enchufable: "Enchufable (PHEV)", electrico: "Eléctrico (BEV)" };
 const motorBadge = c => dudoso(c) ? '<span class="badge b-yel" title="La OR no aclara si es enchufable o eléctrico">¿PHEV / BEV?</span>' : c.motor === "enchufable" ? '<span class="badge b-phev">PHEV</span>' : c.motor === "electrico" ? '<span class="badge b-bev">BEV</span>' : "";
 const tipoTxt = t => (TIPOS.find(x => x[0] === t) || [t, t || "VN"])[1];
+const botonDoc = (p, t) => p ? `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">${t}</button>` : `<span class="vdoc no">${t}</span>`;
 const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><b>Subir OR y permisos</b> · arrástralos aquí o pulsa para elegirlos<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`;
 
 // ----- Planning -----
@@ -309,18 +304,18 @@ async function webPlan() {
   S.cache.plan = { L };
   const sg = id => (SG.find(x => x.coche_id === id) || {}).valor || "ACTIVAR";
   const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
-  const fila = (c, cls) => `<tr class="${cls}"><td>${esc(c.entrega_hora || "")}h</td><td>${esc(c.modelo)} ${motorBadge(c)}</td><td><b>${esc(c.chasis6 || "—")}</b></td><td class="cli"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td>${esc(c.comercial || "—")}</td>
+  const fila = (c, cls) => `<tr class="${cls}"><td>${esc(c.entrega_hora || "")}h</td><td>${esc(c.modelo)} ${motorBadge(c)}</td><td><b>${esc(c.chasis6 || "—")}</b></td><td>${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td>${esc(c.comercial || "—")}</td>
    <td>${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
-   <td>${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td>${prepCell(c)}</td><td>${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
+   <td>${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td>${prepCell(c)}</td><td class="docsc">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td>${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
   const fe = estadoDia(S.pday);
   const turno = t => { const pm = t === "TARDE", dentro = h => pm ? (h || "") > "14" : (h || "") <= "14"; const rs = L.filter(c => dentro(c.entrega_hora));
-    const cab = `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="9">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>`;
-    if (fe === (pm ? "tarde" : "mañana")) return cab + `<tr class="festrow"><td colspan="9">FESTIVO${rs.length ? " · ojo, hay citas a esta hora" : ""}</td></tr>` + rs.map(c => fila(c, "festrow2")).join("");
+    const cab = `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="11">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>`;
+    if (fe === (pm ? "tarde" : "mañana")) return cab + `<tr class="festrow"><td colspan="11">FESTIVO${rs.length ? " · ojo, hay citas a esta hora" : ""}</td></tr>` + rs.map(c => fila(c, "festrow2")).join("");
     const hs = [...new Set([...SLOTS[t], ...rs.map(c => c.entrega_hora)])].sort((a, b) => HORAS.indexOf(a) - HORAS.indexOf(b)); let z = 0;
     return cab + hs.map(h => { const xs = rs.filter(c => c.entrega_hora === h);
-      if (!xs.length) return `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td>${h}h</td><td colspan="8">Libre</td></tr>`;
+      if (!xs.length) return `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td>${h}h</td><td colspan="10">Libre</td></tr>`;
       return xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
-  const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
+  const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th>Documentos</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
   const cuerpo = fe === "finde" ? `<div class="empty"><b>Fin de semana</b>Sin entregas</div>`
     : fe === "completo" ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>${L.length ? `<div class="note">Ojo: hay ${L.length} cita${L.length > 1 ? "s" : ""} puesta${L.length > 1 ? "s" : ""} este día.</div>` + tabla : ""}` : tabla;
   return head + `<div class="dnav"><button class="ghost" ${S.pday === F.hoy() ? "disabled" : ""} data-a="irdia" data-d="${F.hoy()}">Hoy</button><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button><input type="date" id="dpick" value="${S.pday}">${festSel(S.pday)}
@@ -369,12 +364,23 @@ async function guardarCita(id) {
 }
 
 // ----- Citas pendientes -----
-const sinAcentos = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
-const palabras = s => sinAcentos(s).replace(/[^A-Z ]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !["DEL", "LOS", "LAS"].includes(w));
+const sinAcentos = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+// Nombres compuestos y abreviaturas: Mª Carmen = María Carmen = Maricarmen
+const nombreNormal = s => sinAcentos(s).replace(/\bM[ªA]?\s*\.\s*|\bMª\s*/g, "MARIA ").replace(/\bMARI(?=(CARMEN|JOSE|LUZ|ANGELES|SOL|PAZ|CRUZ|NIEVES|ISABEL|TERE|TERESA|PILAR|LOLA|JESUS)\b)/g, "MARIA ").replace(/\bJOSEMA\b/g, "JOSE MARIA").replace(/\bJUANMA\b/g, "JUAN MANUEL");
+const palabras = s => nombreNormal(s).replace(/[^A-Z ]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !["DEL", "LOS", "LAS", "SRA", "SR"].includes(w));
+const NOMBRES_PILA = new Set(["MARIA", "JOSE", "JUAN", "ANTONIO", "MANUEL", "FRANCISCO", "CARMEN", "ANA", "DOLORES", "PILAR", "ISABEL", "LUIS", "JAVIER", "CARLOS", "MIGUEL", "RAFAEL", "PEDRO", "ANGEL", "JESUS", "DAVID", "PABLO", "ROCIO", "JOSEFA", "ANTONIA", "LAURA", "ELENA", "TERESA", "LUCIA", "CRISTINA", "MERCEDES", "ROSARIO", "CONCEPCION", "FERNANDO", "SERGIO", "ALEJANDRO", "ENRIQUE", "RAMON", "VICENTE", "ALBERTO", "JORGE", "DANIEL", "ANDRES", "VICTOR", "IGNACIO", "ALVARO", "ADRIAN", "DIEGO", "RAUL", "IVAN", "RUBEN", "OSCAR", "MARTA", "SARA", "PAULA", "RAQUEL", "SONIA", "BEATRIZ", "SILVIA", "PATRICIA", "NURIA", "MONICA", "INMACULADA", "ENCARNACION", "ANGELES", "AMPARO", "REYES", "GLORIA", "SOLEDAD", "MACARENA", "ESPERANZA", "BONIFACIO"]);
+// Mismo cliente: 2 apellidos iguales; o 1 apellido igual cuando uno de los dos solo trae uno y los nombres de pila encajan (Carmen ⊂ María Carmen)
 function mismoCliente(a, b) {
   const A = palabras(a), B = palabras(b); if (!A.length || !B.length) return false;
-  const comunes = A.filter(w => B.includes(w)).length;
-  return comunes >= Math.min(2, A.length, B.length);
+  const apA = A.filter(w => !NOMBRES_PILA.has(w)), apB = B.filter(w => !NOMBRES_PILA.has(w));
+  const apComunes = apA.filter(w => apB.includes(w));
+  if (apComunes.length >= 2) return true;
+  if (apComunes.length === 1 && (apA.length < 2 || apB.length < 2)) {
+    const pA = A.filter(w => NOMBRES_PILA.has(w)), pB = B.filter(w => NOMBRES_PILA.has(w));
+    if (!pA.length || !pB.length) return true;
+    return pA.every(w => pB.includes(w)) || pB.every(w => pA.includes(w));
+  }
+  return false;
 }
 function posiblesDuplicados(L) {
   const P = [];
@@ -392,7 +398,7 @@ async function webBandeja() {
   const bolas = [...new Map(L.concat(prox).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a))).map(c => [c.id, c])).values()];
   S.cache.band = { L };
   const dups = posiblesDuplicados(L);
-  const doc = (p, t) => `<button class="ghost vdoc" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
+  const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
   return `<div class="top"><h1>Citas pendientes</h1></div>${zonaDocs()}
   ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
   ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
@@ -467,95 +473,146 @@ function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arr
 const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
 const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
 async function procesarArchivos(lista) {
-  const files = [];
+  const files = [], hechos = [];
   for (const f of lista) {
     try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
-    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Guárdalo en el Escritorio y arrástralo desde allí.`); }
+    catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo abrir. Guárdalo en el Escritorio y arrástralo desde allí." }); }
   }
-  for (const f of files) {
-    toast("Leyendo " + f.name + "…");
-    const r = await intento(() => leerPDF(f, toast), "No se pudo leer " + f.name);
-    if (!r) continue;
+  const estado = (i, txt) => modal(`<h2>Leyendo documentos</h2><div class="cargando"><i></i><div><b>${i + 1} de ${files.length} · ${esc(files[i].name)}</b><br><span>${esc(txt)}</span></div></div>`);
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    estado(i, "Leyendo…");
+    let r;
+    try { r = await leerPDF(f, t => estado(i, t)); } catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo leer: " + e.message }); continue; }
     const txt = r.paginas.join("\n");
     let tipo = tipoDocumento(txt);
-    if (tipo === "otro") tipo = await preguntarTipo(f.name);
-    if (!tipo) continue;
+    if (tipo === "otro") tipo = /permiso|circulaci/i.test(f.name) ? "permiso" : await preguntarTipo(f.name);
+    if (!tipo) { hechos.push({ ok: false, nombre: f.name, txt: "Descartado" }); continue; }
     const datos = tipo === "or" ? leerOR(r.paginas) : leerPermiso(txt);
     if (!datos.bastidor) datos.bastidor = buscarBastidor(f.name.replace(/[_\-.]/g, " "));
-    await new Promise(res => revisar(tipo, datos, r, res));
+    const res = await new Promise(ok => revisar(tipo, datos, r, ok));
+    if (res) hechos.push({ nombre: f.name, ...res });
   }
+  // Resumen: qué se ha guardado solo y qué se ha revisado
+  if (hechos.length) modal(`<h2>Documentos procesados</h2>${hechos.map(h => `<div class="resu ${h.ok === false ? "ko" : ""}"><b>${h.ok === false ? "✕" : "✓"} ${esc(h.titulo || h.nombre)}</b><span>${esc(h.txt)}</span></div>`).join("")}
+    <button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`);
+  else cerrar();
+  if (hechos.some(h => h.nuevo) && S.wview === "plan") S.wview = "band";
   render();
 }
 function preguntarTipo(nombre) {
   return new Promise(res => {
     modal(`<h2>¿Qué documento es?</h2><p>No he reconocido <b>${esc(nombre)}</b>. Si es una OR o un permiso, dímelo y lo leo igual.</p>
     <div class="two"><button class="btn grey" id="tq0">Descartar</button><button class="btn redf" id="tq1">Es una OR</button><button class="btn redf" id="tq2">Es un permiso</button></div>`);
-    $("#tq0").onclick = () => { cerrar(); res(null); }; $("#tq1").onclick = () => res("or"); $("#tq2").onclick = () => res("permiso");
+    $("#tq0").onclick = () => res(null); $("#tq1").onclick = () => res("or"); $("#tq2").onclick = () => res("permiso");
   });
 }
+// Busca el coche al que pertenece el documento. Devuelve [{coche, por: "or"|"bastidor"|"nombre"}] ordenado de más a menos seguro
 async function candidatos(tipo, d) {
-  const M = new Map(), add = xs => (xs || []).forEach(x => M.set(x.id, x));
-  const largo = palabras(d.cliente).sort((a, b) => b.length - a.length)[0];
+  const largo = palabras(d.cliente).filter(w => !NOMBRES_PILA.has(w)).sort((a, b) => b.length - a.length)[0] || palabras(d.cliente)[0];
   const [porOR, porBast, porNom] = await Promise.all([
     tipo === "or" && d.or_num ? db.cochePorOR(d.or_num) : [],
-    d.bastidor ? db.cochePorChasis(d.bastidor.slice(-6)) : [],
+    d.bastidor && d.bastidor.length >= 6 ? db.cochePorChasis(d.bastidor.slice(-6)) : [],
     largo ? db.buscarNombre(largo) : []
   ]);
-  add(porOR); add(porBast); add(porNom.filter(c => mismoCliente(c.cliente, d.cliente) && !c.fin_at));
-  const L = [...M.values()];
-  const nota = c => (porOR.some(x => x.id === c.id) ? 3 : 0) + (porBast.some(x => x.id === c.id) ? 2 : 0) + (tipo === "or" ? !c.doc_or : !c.doc_permiso);
-  return L.sort((a, b) => nota(b) - nota(a));
+  const M = new Map();
+  porOR.forEach(c => M.set(c.id, { coche: c, por: "or" }));
+  porBast.filter(c => !c.bastidor || !d.bastidor || c.bastidor === d.bastidor).forEach(c => M.has(c.id) || M.set(c.id, { coche: c, por: "bastidor" }));
+  porNom.filter(c => !c.fin_at && mismoCliente(c.cliente, d.cliente) && (!c.bastidor || !d.bastidor || c.bastidor.slice(-6) === d.bastidor.slice(-6)) && (tipo === "or" ? !c.doc_or || c.or_num === d.or_num : !c.doc_permiso))
+    .forEach(c => M.has(c.id) || M.set(c.id, { coche: c, por: "nombre" }));
+  const peso = { or: 3, bastidor: 2, nombre: 1 };
+  return [...M.values()].sort((a, b) => peso[b.por] - peso[a.por]);
 }
 const etiquetaMotor = (modelo, motor) => `${modelo || "?"} · ${{ normal: "gasolina/híbrido", enchufable: "enchufable", electrico: "eléctrico" }[motor] || motor}`;
+// Lee, decide y guarda. Solo abre la ventana de revisión si hay alguna duda.
 async function revisar(tipo, d, r, fin) {
   const C = await candidatos(tipo, d);
-  let ex = C[0] || null;
-  const pinta = () => {
-    const avisos = [];
+  let sel = C[0] || null;
+  const dudasDe = (sel) => {
+    const ex = sel?.coche, av = [];
     const oficial = tipo === "permiso" ? d : ex && ex.doc_permiso ? ex : null;   // el permiso manda en modelo y motor
-    const otro = tipo === "permiso" ? ex : d;
-    if (tipo === "or" && ex && ex.doc_or && ex.or_num === d.or_num) avisos.push("Esta OR ya estaba subida. Si guardas, se sustituye.");
-    if (!d.bastidor) avisos.push("No se ha podido leer el bastidor. Escríbelo abajo (mira el documento).");
-    else if (d.bastidor.length !== 17) avisos.push(`El bastidor tiene ${d.bastidor.length} caracteres (deberían ser 17). Revísalo.`);
-    if (ex && ex.bastidor && d.bastidor && ex.bastidor !== d.bastidor) avisos.push(`El bastidor no coincide: este documento dice ${d.bastidor} y el coche guardado ${ex.bastidor}. ¿Seguro que es el mismo coche?`);
-    if (oficial && otro && otro.modelo && (otro.modelo !== oficial.modelo || otro.motor !== oficial.motor)) avisos.push(`Discrepancia: la OR dice «${etiquetaMotor(tipo === "or" ? d.modelo : ex.modelo, tipo === "or" ? d.motor : ex.motor)}» y el permiso «${etiquetaMotor(oficial.modelo, oficial.motor)}». Se guarda lo del permiso.`);
-    if (tipo === "or" && !oficial && !d.motorSeguro && DUDOSOS.includes(d.modelo)) avisos.push(`La OR solo dice «${esc(d.modelo)}» sin aclarar si es enchufable o eléctrico${d.modelo === "C-HR" ? " (puede ser C-HR+)" : ""}. Elígelo abajo si lo sabes; si no, quedará marcado para confirmar con el permiso.`);
-    const modelo = oficial ? oficial.modelo : d.modelo || ex?.modelo, motor = oficial ? oficial.motor : d.motor;
-    modal(`<h2>${tipo === "or" ? "Orden de reparación" : "Permiso de circulación"}</h2>
-    ${r.ocr ? `<p>Leída desde imagen: revisa los datos.</p>` : ""}
-    <label>Se une a</label><select id="rj"><option value="">Coche nuevo (queda en Citas pendientes)</option>${C.map(c => `<option value="${c.id}" ${ex && c.id === ex.id ? "selected" : ""}>${esc(c.cliente)} · ${esc(c.modelo || "")}${c.or_num ? " · OR " + esc(c.or_num) : ""}${c.entrega_fecha ? " · citado " + F.corta(c.entrega_fecha) : ""}${c.doc_permiso ? " · tiene permiso" : ""}</option>`).join("")}</select>
-    ${avisos.map(a => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>${a}</span></div>`).join("")}
-    <div class="two"><div style="flex:1"><label>Cliente</label><input id="rc" value="${esc(d.cliente || ex?.cliente || "")}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("rm", modelo)}</div></div>
-    <div class="two"><div style="flex:1.3"><label>Bastidor</label><input id="rb" value="${esc(d.bastidor || ex?.bastidor || "")}"></div><div style="flex:1"><label>${tipo === "or" ? "Nº OR" : "Matrícula"}</label><input id="rx" value="${esc(tipo === "or" ? d.or_num : d.matricula)}"></div></div>
-    <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("rmo", motor)}</div><div style="flex:1"><label>Renting</label><input id="rr" value="${esc(d.renting || ex?.renting || "")}" placeholder="KINTO, ARVAL…"></div></div>
-    ${tipo === "or" ? `<div class="two"><div style="flex:1"><label>Comercial</label>${comSel("rv", d.comercial)}</div><div style="flex:1"><label>Tipo</label>${tipoSel("rt", d.tipo)}</div></div>
-    <label>Accesorios (separados por ;)</label><input id="ra" value="${esc((d.accesorios || []).join("; "))}">
-    <div class="two"><div style="flex:1"><label>Teléfono</label><input id="rtel" value="${esc(d.telefono || "")}"></div><div style="flex:1"><label>Marcacar</label><div class="ro">${d.marcacar ? "Sí, lo pide la OR" : "No lo pide la OR"}</div></div></div>` : ""}
-    <div class="two"><button class="btn grey" id="rver">Ver documento</button><button class="btn grey" id="rno">Descartar</button><button class="btn redf" id="rsi">Guardar</button></div>`, true);
-    $("#rj").onchange = () => { ex = C.find(c => c.id === +$("#rj").value) || null; pinta(); };
-    $("#rver").onclick = () => { const w = window.open(URL.createObjectURL(new Blob([r.buffer], { type: "application/pdf" })), "_blank"); if (!w) toast("Permite las ventanas emergentes para ver el documento"); };
-    $("#rno").onclick = () => { cerrar(); fin(); };
+    const deOR = tipo === "or" ? d : ex;
+    if (tipo === "or" && ex && ex.doc_or && ex.or_num === d.or_num) av.push("Esta OR ya estaba subida. Si guardas, se sustituye.");
+    if (!d.bastidor) av.push("No he podido leer el bastidor. Escríbelo (pulsa «Ver documento»).");
+    else if (d.bastidor.length !== 17) av.push(`El bastidor leído tiene ${d.bastidor.length} caracteres (deberían ser 17). Revísalo.`);
+    if (tipo === "or" && !d.or_num) av.push("No he podido leer el número de OR.");
+    if (!d.cliente) av.push("No he podido leer el nombre del cliente.");
+    if (!d.modelo) av.push("No he podido leer el modelo.");
+    if (tipo === "permiso" && !d.matricula) av.push("No he podido leer la matrícula.");
+    if (tipo === "or" && d.nCabeceras > d.nOps) av.push(`La OR tiene ${d.nCabeceras} operaciones y solo he leído ${d.nOps}. Revisa los accesorios con «Ver documento».`);
+    if (sel && sel.por === "nombre") av.push(`Lo uno a <b>${esc(ex.cliente)}</b> porque el nombre se parece${ex.bastidor ? "" : " (ese coche no tiene bastidor todavía)"}. Confirma que es el mismo.`);
+    if (C.filter(x => x.por === "nombre").length > 1 && (!sel || sel.por === "nombre")) av.push("Hay varios coches con un nombre parecido. Elige el bueno arriba.");
+    if (oficial && deOR && deOR.modelo && oficial !== deOR && (deOR.modelo !== oficial.modelo || deOR.motor !== oficial.motor) && !(deOR.motor === "normal" && !d.motorSeguro && tipo === "permiso"))
+      av.push(`Discrepancia: la OR dice «${etiquetaMotor(deOR.modelo, deOR.motor)}» y el permiso «${etiquetaMotor(oficial.modelo, oficial.motor)}». Se guarda lo del permiso.`);
+    if (tipo === "or" && !oficial && !d.motorSeguro && DUDOSOS.includes(d.modelo)) av.push(`La OR solo dice «${esc(d.modelo)}» sin aclarar si es enchufable o eléctrico${d.modelo === "C-HR" ? " (puede ser C-HR+)" : ""}. Elígelo si lo sabes; si no, se confirmará solo con el permiso.`);
+    return { av, oficial };
+  };
+  const valores = (sel) => {
+    const ex = sel?.coche, { oficial } = dudasDe(sel);
+    return { cliente: (d.cliente || ex?.cliente || "").toUpperCase(), modelo: oficial ? oficial.modelo : d.modelo || ex?.modelo || "", motor: oficial ? oficial.motor : d.motor,
+      bastidor: d.bastidor || ex?.bastidor || "", x: tipo === "or" ? d.or_num : d.matricula, renting: d.renting || ex?.renting || "", comercial: d.comercial || ex?.comercial || "",
+      tipo: d.tipo, accesorios: d.accesorios || [], telefono: d.telefono || ex?.telefono || "", motor_ok: !!(oficial || d.motorSeguro || !DUDOSOS.includes(oficial ? oficial.modelo : d.modelo)) };
+  };
+  const guardar = async (v, ex) => {
+    const o = { cliente: v.cliente, modelo: v.modelo, bastidor: v.bastidor || null, motor: v.motor, motor_ok: v.motor_ok, renting: v.renting || null };
+    if (tipo === "or") Object.assign(o, { or_num: v.x || null, comercial: v.comercial || null, tipo: v.tipo, accesorios: v.accesorios, marcacar: !!d.marcacar, telefono: v.telefono || null, manual: false });
+    else o.matricula = v.x || null;
+    if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
+    if (tipo === "or" && ex?.doc_permiso) o.cliente = ex.cliente || o.cliente;   // si ya hay permiso, se respeta su nombre
+    const c = ex ? await db.cambiarCoche(ex.id, o) : await db.crearCoche(o);
+    const blob = tipo === "or" ? await soloPagina(r.buffer, d.pagina || 0) : new Blob([r.buffer], { type: "application/pdf" });
+    const path = `coche_${c.id}/${tipo === "or" ? "or" : "permiso"}.pdf`;
+    await db.subirDoc(path, blob);
+    await db.cambiarCoche(c.id, tipo === "or" ? { doc_or: path } : { doc_permiso: path });
+    const titulo = `${tipo === "or" ? "OR" : "Permiso"} · ${o.cliente} · ${o.modelo}`;
+    const txt = ex ? `Unido a ${ex.cliente}${ex.entrega_fecha ? " (cita " + F.corta(ex.entrega_fecha) + " " + (ex.entrega_hora || "") + "h)" : ""}` : "Nuevo en Citas pendientes";
+    const extra = tipo === "or" ? ` · OR ${o.or_num || "?"} · ${o.accesorios.length ? o.accesorios.join(", ") : "sin accesorios"}${o.marcacar ? " · Marcacar" : ""}` : ` · ${o.matricula || ""}`;
+    return { titulo, txt: txt + extra, nuevo: !ex };
+  };
+  // ¿Todo claro? Se guarda sin preguntar
+  const primera = dudasDe(sel);
+  if (!primera.av.length) {
+    try { fin(await guardar(valores(sel), sel?.coche)); } catch (e) { console.error(e); fin({ ok: false, txt: "No se pudo guardar: " + e.message }); }
+    return;
+  }
+  const pinta = () => {
+    const ex = sel?.coche, { av } = dudasDe(sel), v = valores(sel);
+    modal(`<h2>Revisa: ${tipo === "or" ? "orden de reparación" : "permiso de circulación"}</h2>
+    ${r.ocr ? `<p>Leído desde imagen.</p>` : ""}
+    ${av.map(a => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>${a}</span></div>`).join("")}
+    <label>Se une a</label><select id="rj"><option value="">Coche nuevo (queda en Citas pendientes)</option>${C.map(({ coche: c, por }) => `<option value="${c.id}" ${ex && c.id === ex.id ? "selected" : ""}>${esc(c.cliente)} · ${esc(c.modelo || "")}${c.or_num ? " · OR " + esc(c.or_num) : ""}${c.entrega_fecha ? " · citado " + F.corta(c.entrega_fecha) : ""} (${por === "nombre" ? "nombre parecido" : por === "or" ? "misma OR" : "mismo bastidor"})</option>`).join("")}</select>
+    <div class="two"><div style="flex:1"><label>Cliente</label><input id="rc" value="${esc(v.cliente)}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("rm", v.modelo)}</div></div>
+    <div class="two"><div style="flex:1.3"><label>Bastidor</label><input id="rb" value="${esc(v.bastidor)}"></div><div style="flex:1"><label>${tipo === "or" ? "Nº OR" : "Matrícula"}</label><input id="rx" value="${esc(v.x)}"></div></div>
+    <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("rmo", v.motor)}</div><div style="flex:1"><label>Renting</label><input id="rr" value="${esc(v.renting)}" placeholder="KINTO, ARVAL…"></div></div>
+    ${tipo === "or" ? `<div class="two"><div style="flex:1"><label>Comercial</label>${comSel("rv", v.comercial)}</div><div style="flex:1"><label>Tipo</label>${tipoSel("rt", v.tipo)}</div></div>
+    <label>Accesorios (separados por ;)</label><input id="ra" value="${esc(v.accesorios.join("; "))}">
+    <div class="two"><div style="flex:1"><label>Teléfono</label><input id="rtel" value="${esc(v.telefono)}"></div><div style="flex:1"><label>Marcacar</label><div class="ro">${d.marcacar ? "Sí, lo pide la OR" : "No lo pide la OR"}</div></div></div>` : ""}
+    <div class="two"><button class="btn verde" id="rver">Ver documento</button><button class="btn grey" id="rno">Descartar</button><button class="btn redf" id="rsi">Guardar</button></div>`, true);
+    $("#rj").onchange = () => { sel = C.find(x => x.coche.id === +$("#rj").value) || null; pinta(); };
+    $("#rver").onclick = () => verBuffer(r.buffer);
+    $("#rno").onclick = () => fin({ ok: false, nombre: "", titulo: (tipo === "or" ? "OR" : "Permiso") + " · " + (d.cliente || ""), txt: "Descartado" });
     $("#rsi").onclick = async () => {
       const motorElegido = $("#rmo").value;
-      const o = { cliente: $("#rc").value.trim().toUpperCase(), modelo: $("#rm").value.trim(), bastidor: $("#rb").value.replace(/\s/g, "").toUpperCase() || null, motor: motorElegido, renting: $("#rr").value.trim().toUpperCase() || null };
-      o.motor_ok = !!(tipo === "permiso" || oficial || d.motorSeguro || motorElegido !== d.motor || !DUDOSOS.includes(o.modelo));
-      if (tipo === "or") Object.assign(o, { or_num: $("#rx").value.trim() || null, comercial: $("#rv").value || null, tipo: $("#rt").value, accesorios: $("#ra").value.split(";").map(x => x.trim()).filter(Boolean), marcacar: !!d.marcacar, telefono: $("#rtel").value.replace(/\s/g, "") || ex?.telefono || null, manual: false });
-      else o.matricula = $("#rx").value.replace(/\s/g, "").toUpperCase() || null;
-      if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
-      if (tipo === "or" && ex && ex.cliente && ex.doc_permiso) o.cliente = o.cliente || ex.cliente;
-      await intento(async () => {
-        const c = ex ? await db.cambiarCoche(ex.id, o) : await db.crearCoche(o);
-        const blob = tipo === "or" ? await soloPagina(r.buffer, r.ocr ? 0 : d.pagina) : new Blob([r.buffer], { type: "application/pdf" });
-        const path = `coche_${c.id}/${tipo === "or" ? "or" : "permiso"}.pdf`;
-        await db.subirDoc(path, blob);
-        await db.cambiarCoche(c.id, tipo === "or" ? { doc_or: path } : { doc_permiso: path });
-        toast(ex ? "Guardado y unido al coche" : "Guardado en Citas pendientes");
-      }, "No se pudo guardar");
-      cerrar(); fin();
+      const nv = { cliente: $("#rc").value.trim().toUpperCase(), modelo: $("#rm").value.trim(), bastidor: $("#rb").value.replace(/\s/g, "").toUpperCase(), x: $("#rx").value.replace(/\s/g, "").toUpperCase(), motor: motorElegido, renting: $("#rr").value.trim().toUpperCase(),
+        motor_ok: v.motor_ok || motorElegido !== v.motor || !DUDOSOS.includes($("#rm").value.trim()) };
+      if (tipo === "or") Object.assign(nv, { comercial: $("#rv").value, tipo: $("#rt").value, accesorios: $("#ra").value.split(";").map(x => x.trim()).filter(Boolean), telefono: $("#rtel").value.replace(/\s/g, "") });
+      try { fin(await guardar(nv, sel?.coche)); } catch (e) { console.error(e); toast("No se pudo guardar: " + e.message); }
     };
   };
   pinta();
 }
+// Visor de documentos a pantalla completa, con zoom, encima de cualquier ventana
+async function abrirVisor(obtenerUrl, titulo, foto) {
+  let v = $("#visorx"); if (!v) { v = document.createElement("div"); v.id = "visorx"; document.body.appendChild(v); }
+  S._zoom = 1;
+  v.innerHTML = `<div class="vx"><div class="visorbar"><b>${esc(titulo)}</b><span><button class="ghost" data-a="zoom" data-z="-1" aria-label="Alejar">−</button><button class="ghost" data-a="zoom" data-z="1" aria-label="Ampliar">+</button><button class="btn redf" data-a="cerrarVisor">Cerrar</button></span></div><div id="visor" class="visor"><p>Cargando…</p></div></div>`;
+  v.classList.add("on");
+  try {
+    const url = await obtenerUrl();
+    if (foto) $("#visor").innerHTML = `<img src="${esc(url)}">`; else await pintarPDF(url, $("#visor"));
+  } catch (e) { console.error(e); $("#visor").innerHTML = `<p>No se pudo abrir: ${esc(e.message)}</p>`; }
+}
+const verBuffer = buf => abrirVisor(async () => URL.createObjectURL(new Blob([buf], { type: "application/pdf" })), "Documento que estás subiendo");
 
 // ----- En vivo -----
 async function webVivo() {
@@ -567,9 +624,9 @@ async function webVivo() {
     if (c.fin_at) al.push(`<div class="item ok"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> terminado<div class="line">${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div></div>`);
     if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo") al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
   });
-  return `<div class="top"><h1>${liveDot()}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
+  return `<div class="top"><h1>${liveDot(true)}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>
-  <div class="grid2"><div><div class="sec">Avisos</div>${al.join("") || '<div class="note">Sin avisos</div>'}</div><div><div class="sec">Coches de hoy · ${L.length}</div>${L.map(c => tarjeta(c, T, PD)).join("")}</div></div>`;
+  <div class="grid2"><div><div class="sec">Avisos</div>${al.join("") || '<div class="note">Sin avisos</div>'}</div><div><div class="sec">Coches de hoy pendientes · ${L.filter(c => !c.fin_at).length} de ${L.length}</div>${L.filter(c => !c.fin_at).map(c => tarjeta(c, T, PD)).join("") || '<div class="note">Todos terminados</div>'}</div></div>`;
 }
 
 // ----- WhatsApp -----
@@ -584,8 +641,13 @@ async function pendWA() {
   return { man, R, E, n: R.length + E.length };
 }
 function textoRec(c) {
-  const a = S.ajustes, guia = (a.guias || {})[c.modelo];
-  return (a.txt_rec || TXT_RECORDATORIO).replace("{nombre}", nombreDe(c) ? " " + nombreDe(c) : "").replace(/\{modelo\}/g, c.modelo || "coche").replace("{dia}", F.diaSemana(c.entrega_fecha).toLowerCase()).replace("{fecha}", F.corta(c.entrega_fecha)).replace("{hora}", (c.entrega_hora || "") + "h").replace("{video}", a.video || "[FALTA ENLACE DEL VÍDEO]").replace("{guia}", guia || "[FALTA LA GUÍA DE ESTE MODELO]");
+  const a = S.ajustes, guia = (a.guias || {})[c.modelo] || "";
+  let t = (a.txt_rec || TXT_RECORDATORIO).replace("{nombre}", nombreDe(c) ? " " + nombreDe(c) : "").replace(/\{modelo\}/g, c.modelo || "coche").replace("{matricula}", c.matricula ? " (matrícula " + c.matricula + ")" : "")
+    .replace("{dia}", F.diaSemana(c.entrega_fecha).toLowerCase()).replace("{fecha}", F.corta(c.entrega_fecha)).replace("{hora}", (c.entrega_hora || "") + "h").replace("{video}", a.video || "").replace("{guia}", guia);
+  // Si falta algún enlace, se quita esa línea entera (el mensaje sigue siendo válido)
+  t = t.split("\n").filter(l => !/^-\s.*:\s*$/.test(l.trim())).join("\n");
+  if (!a.video && !guia) t = t.replace(/\n*Para que la entrega sea más ágil[^\n]*\n?/, "\n").replace(/\n*Así en la entrega[^\n]*\n?/, "\n");
+  return t.replace(/\n{3,}/g, "\n\n").trim();
 }
 const textoEnc = c => (S.ajustes.txt_enc || TXT_ENCUESTA).replace("{nombre}", nombreDe(c) ? " " + nombreDe(c) : "").replace("{modelo}", c.modelo || "coche");
 async function webWA() {
@@ -606,7 +668,7 @@ function abrirWA(id, tipo) {
   if (!movil(c.telefono)) { modal(`<h2>${esc(c.cliente)}</h2><p>${c.telefono ? "En la OR viene un fijo (" + esc(c.telefono) + "). " : ""}Añade un móvil.</p><input id="nt" placeholder="6XX XXX XXX">${btns("Guardar", "guardarTel")}`); S._wid = id; return; }
   const txt = tipo === "rec" ? textoRec(c) : textoEnc(c), img = tipo === "rec" ? (S.ajustes.imgs || {})[c.modelo] : null;
   modal(`<h2>${tipo === "rec" ? "Recordar cita" : "Pedir encuesta"} · ${esc(c.cliente)}</h2><p>${esc(c.telefono)} · ${esc(c.modelo)}</p>
-  ${/\[FALTA/.test(txt) ? `<div class="remindbar" style="background:var(--yel);border-color:var(--yelline)"><span>Faltan enlaces del vídeo o de la guía de este modelo.</span><button class="ghost" data-a="wv" data-k="aj">Añadirlos</button></div>` : ""}
+
   <label>Mensaje (puedes retocarlo)</label><textarea id="rx" style="min-height:220px">${esc(txt)}</textarea>
   ${img ? `<div class="steps"><b>1.</b> Pulsa <b>Abrir WhatsApp</b> y envía el texto.<br><b>2.</b> Pulsa <b>Copiar infografía</b> y en el chat haz <b>Ctrl+V</b>.<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><img src="${img}" style="height:60px;border-radius:6px"><button class="ghost" data-a="copiarImg" data-m="${esc(c.modelo)}">Copiar infografía</button></div></div>` : ""}
   <div class="two"><button class="btn grey" data-a="cerrar">Cancelar</button><a class="btn wa2" id="wl" href="${waTo(c.telefono, txt)}" target="_blank" rel="noopener">Abrir WhatsApp</a></div>`, true);
@@ -629,7 +691,7 @@ async function webTaxis() {
   ${L.map((c, k) => `<tr class="${k % 2 ? "z" : ""}${taxiOk(c) ? " tok" : ""}"><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}</td><td>${esc(c.chasis6 || "—")}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${chk(c, "taxi_or", "Marcar")}</td><td>${chk(c, "taxi_docu", "Marcar")}</td>
   <td>${!necesitaToma(c) ? '<span style="color:#b0b0b6">No aplica</span>' : c.taxi_toma ? `<span class="okc">✓</span> <small style="color:var(--mut)">pedida ${F.corta(c.taxi_toma)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button>`}</td>
   <td>${c.fin_at ? '<span class="badge b-ok">Terminado</span>' : progreso(c, T).d ? '<span class="badge b-curso">En curso</span>' : `<span class="badge b-pend">${c.prep_dia ? F.corta(c.prep_dia) : "Sin día"}</span>`}</td>
-  <td>${c.entrega_fecha ? `<span class="badge b-curso">Yo · ${cuando(c)}</span>` : `<button class="ghost" data-a="taxiYo" data-id="${c.id}">La entrego yo</button>`} <button class="ghost" data-a="taxiFin" data-id="${c.id}" title="Quitar de la lista">✓ Entregado</button></td></tr>`).join("") || '<tr><td colspan="9">No hay taxis en curso</td></tr>'}</table></div>`;
+  <td>${c.entrega_fecha ? `<span class="badge b-curso">Yo · ${cuando(c)}</span>` : `<button class="ghost" data-a="taxiYo" data-id="${c.id}">La entrego yo</button>`} <button class="ghost" data-a="taxiFin" data-id="${c.id}" title="Quitar de la lista">✓ Entregado</button></td></tr>`).join("") || '<tr><td colspan="11">No hay taxis en curso</td></tr>'}</table></div>`;
 }
 function taxiNuevo() {
   modal(`<h2>Nuevo taxi</h2><p>Datos del cierre económico</p>
@@ -733,7 +795,9 @@ const A = {
   taxiChk: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { [e.dataset.k]: true })); render(); },
   taxiToma: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { taxi_toma: F.hoy() })); toast("Toma marcada como pedida"); render(); },
   taxiFin: async e => { if (!confirmar("¿Marcar este taxi como entregado? Desaparece de la lista.")) return; await intento(() => db.cambiarCoche(+e.dataset.id, { entregado: true })); render(); },
-  guardarAj: guardarAjustes
+  guardarAj: guardarAjustes,
+  cerrarVisor: () => $("#visorx").classList.remove("on"),
+  zoom: e => { S._zoom = Math.max(1, Math.min(3, S._zoom + (+e.dataset.z) * 0.5)); document.querySelectorAll("#visor canvas, #visor img").forEach(c => c.style.width = (S._zoom * 100) + "%"); }
 };
 function confirmar(t) { return window.confirm(t); }
 document.addEventListener("click", e => {
@@ -764,6 +828,7 @@ document.addEventListener("paste", e => {
   if (!fs.length) return toast("No he recibido ningún PDF al pegar");
   e.preventDefault(); procesarArchivos(leerYa(fs));
 });
+document.addEventListener("dragenter", e => { if (e.target.closest && e.target.closest("#drop")) trabajadorOCR().catch(() => {}); });
 document.addEventListener("dragover", e => { if (e.target.closest("#drop")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; e.target.closest("#drop").classList.add("over"); } });
 document.addEventListener("dragleave", e => { const d = e.target.closest("#drop"); if (d) d.classList.remove("over"); });
 document.addEventListener("drop", e => {

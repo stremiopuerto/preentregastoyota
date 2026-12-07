@@ -1,6 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#d7001b"/>
-  <circle cx="256" cy="232" r="128" fill="none" stroke="#fff" stroke-width="34" stroke-dasharray="640 164" stroke-dashoffset="0" stroke-linecap="round"/>
-  <path d="M188 232l52 52 130-140" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="256" y="442" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="58" letter-spacing="10" fill="#fff">TEAM</text>
+  <g fill="#fff">
+    <!-- coche de frente -->
+    <path d="M150 214l26-62c5-12 15-19 28-19h104c13 0 23 7 28 19l26 62z" fill="none" stroke="#fff" stroke-width="20" stroke-linejoin="round"/>
+    <rect x="118" y="208" width="276" height="112" rx="30"/>
+    <rect x="132" y="304" width="58" height="52" rx="16"/>
+    <rect x="322" y="304" width="58" height="52" rx="16"/>
+    <rect x="96" y="196" width="40" height="26" rx="13"/>
+    <rect x="376" y="196" width="40" height="26" rx="13"/>
+  </g>
+  <circle cx="172" cy="258" r="20" fill="#d7001b"/>
+  <circle cx="340" cy="258" r="20" fill="#d7001b"/>
+  <rect x="216" y="276" width="80" height="22" rx="7" fill="#d7001b"/>
+  <!-- destellos -->
+  <path d="M398 92c4 22 12 30 34 34-22 4-30 12-34 34-4-22-12-30-34-34 22-4 30-12 34-34z" fill="#fff"/>
+  <path d="M112 112c3 15 8 20 23 23-15 3-20 8-23 23-3-15-8-20-23-23 15-3 20-8 23-23z" fill="#fff"/>
+  <text x="256" y="412" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="40" letter-spacing="8" fill="#fff">TEAM</text>
+  <text x="256" y="458" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="46" letter-spacing="1" fill="#fff">PREENTREGAS</text>
 </svg>
