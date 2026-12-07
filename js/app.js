@@ -60,14 +60,14 @@ function estado(c, T, PD) {
   return progreso(c, T).d > 0 ? ["En curso", "b-curso"] : ["Sin empezar", "b-pend"];
 }
 const faltan = (c, T) => (c.accesorios || []).filter((a, k) => marcasDe(c, T)["acc" + k]?.estado === "falta");
-const cuando = c => esExpo(c) ? "Exposición" : c.entrega_fecha ? `${F.corta(c.entrega_fecha)} · ${c.entrega_hora || ""}h` : (c.tipo === "taxi" ? "Taxi" : "Sin cita");
+const cuando = c => esExpo(c) ? "Aspirar · repasar · cargar batería" : c.entrega_fecha ? `${F.corta(c.entrega_fecha)} · ${c.entrega_hora || ""}h` : (c.tipo === "taxi" ? "Taxi" : "Sin cita");
 function etiquetas(c) {
   const L = [];
   if (c.prep_dia && c.prep_dia < F.hoy() && !c.fin_at) L.push(`<span class="l org">SIN TERMINAR DEL ${F.corta(c.prep_dia)}</span>`);
   if (["expo", "demo", "sustitutivo"].includes(c.tipo)) L.push(`<span class="l pur">${c.tipo.toUpperCase()}</span>`);
   if (c.tipo === "taxi") L.push(`<span class="l pur">TAXI</span>`);
   if (c.repaso_de) L.push(`<span class="l teal">SOLO REPASAR</span>`);
-  if (esExpo(c)) L.push(`<span class="l teal">REPASAR EXPOSICIÓN</span>`);
+
   if (c.manual && !c.or_num) L.push(`<span class="l grey">SIN OR</span>`);
   if (placasOficina(c)) L.push(`<span class="l blue">${c.paquete_postal ? "PLACAS EN OFICINA" : "ESPERANDO PAQUETE POSTAL"}</span>`);
   notas(c).forEach(n => L.push(`<span class="l red">${esc(n)}</span>`));
@@ -78,7 +78,7 @@ const matHTML = c => esExpo(c) ? "" : !c.matricula ? `<span class="mat none">${p
 function tarjeta(c, T, PD) {
   const s = progreso(c, T), [e, cls] = estado(c, T, PD), fin = c.fin_at && e === "Terminado", fl = faltan(c, T);
   return `<div class="card ${fin ? "fin" : ""}" data-a="abrir" data-id="${c.id}">${etiquetas(c)}
-   <div class="row1"><div class="title">${esc(c.modelo)} · ${esc(c.cliente)}</div><span class="badge ${cls}">${e}</span></div>
+   <div class="row1"><div class="title">${esExpo(c) ? "Repasar exposición" : esc(c.modelo) + " · " + esc(c.cliente)}</div><span class="badge ${cls}">${e}</span></div>
    <div class="line"><b>${cuando(c)}</b>${matHTML(c)}${c.or_num ? `<span>OR <b>${esc(c.or_num)}</b></span>` : ""}</div>
    ${!fin && claves(c).length ? `<div class="ico">${claves(c).map(k => `<span>${esc(k)}</span>`).join("")}</div>` : ""}
    ${fl.length ? `<div class="avis">Falta ${esc(fl.join(", "))} · se entrega igual</div>` : ""}
@@ -167,12 +167,11 @@ async function datosPrep(dia) {
   return { L: L.sort(orden), T, PD };
 }
 async function renderPrep() {
-  const dias = [F.hoy(), F.laborableSiguiente(F.hoy())];
   const { L, T, PD } = await datosPrep(S.day);
   S.cache.prep = { L, T, PD };
   const k = e => L.filter(c => estado(c, T, PD)[0] === e).length;
   $("#root").innerHTML = `<div class="app">${hdr("Preparación", esAdmin() ? "web" : "")}
-  <div class="days">${dias.map(d => `<button class="${d === S.day ? "on" : ""}" data-a="dia" data-d="${d}">${d === F.hoy() ? "Hoy " : F.diaSemana(d).slice(0, 3) + " "}${F.corta(d)}</button>`).join("")}</div>
+  <div class="days2"><button class="arr" data-a="diaMover" data-n="-1" ${S.day <= F.hoy() ? "disabled" : ""}>‹</button><div class="dsel"><b>${S.day === F.hoy() ? "Hoy" : F.diaSemana(S.day)}</b><span>${F.corta(S.day)}${F.festivo(S.day) ? " · FESTIVO" : ""}</span></div><button class="arr" data-a="diaMover" data-n="1">›</button>${S.day !== F.hoy() ? `<button class="hoyb" data-a="dia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>
   <button class="sbar" data-a="buscar">${ICO_LUPA.replace("#1d1d1f", "#6e6e73")}<span>Buscar coche, cliente, matrícula, OR…</span></button>
   <div class="stats"><div class="st"><b>${L.length}</b><span>TOTAL</span></div><div class="st"><b style="color:#55555a">${k("Sin empezar")}</b><span>SIN EMPEZAR</span></div><div class="st"><b style="color:var(--blue)">${k("En curso")}</b><span>EN CURSO</span></div><div class="st"><b style="color:var(--ok)">${k("Terminado")}</b><span>TERMINADOS</span></div><div class="st"><b style="color:var(--bad)">${k("Desperfecto")}</b><span>DESPERF.</span></div></div>
   <div class="wrap">${L.map(c => tarjeta(c, T, PD)).join("") || `<div class="empty"><b>No hay coches para este día</b></div>`}</div></div>`;
@@ -184,7 +183,7 @@ async function renderFicha() {
   S.cache.ficha = { c, T, PD };
   const s = progreso(c, T), [e, cls] = estado(c, T, PD), fin = c.fin_at && e === "Terminado", M = marcasDe(c, T), fl = faltan(c, T), ks = claves(c);
   const defs = PD.filter(p => p.tipo === "def" && !p.cerrado);
-  $("#root").innerHTML = `<div class="app ficha ${fin ? "fin" : ""}">${hdr(c.modelo + " · " + c.cliente, "volver")}
+  $("#root").innerHTML = `<div class="app ficha ${fin ? "fin" : ""}">${hdr(esExpo(c) ? "Repasar exposición" : c.modelo + " · " + c.cliente, "volver")}
   ${esExpo(c) ? "" : `<div class="docs">`}${esExpo(c) ? "" : c.doc_or ? `<button class="or" data-a="doc" data-p="${esc(c.doc_or)}">Ver OR</button>` : `<button class="off">Sin OR todavía</button>`}${esExpo(c) ? "" : c.doc_permiso ? `<button class="pe" data-a="doc" data-p="${esc(c.doc_permiso)}">Ver permiso</button>` : `<button class="off">Sin permiso todavía</button>`}${esExpo(c) ? "" : "</div>"}
   <div class="wrap">${etiquetas(c)}
    ${fin ? `<div class="finbanner">✓ Terminado · ${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div>` : ""}
@@ -795,6 +794,7 @@ const A = {
   salir: async () => { if (!confirmar("¿Cerrar sesión?")) return; await db.salir(); S.mode = "login"; S.perfil = null; render(); },
   buscar: buscarUI, web: () => { S.mode = "w"; S.cur = null; render(); }, app: () => { S.mode = "m"; S.view = "prep"; S.cur = null; render(); },
   dia: e => { S.day = e.dataset.d; render(); },
+  diaMover: e => { let d = S.day; const n = +e.dataset.n; do { d = F.sumar(d, n); } while (!F.laborable(d) && d > F.hoy()); S.day = d < F.hoy() ? F.hoy() : d; render(); },
   abrir: e => { cerrar(); if (S.perfil.rol === "seguros") return; S.mode = "m"; S.cur = +e.dataset.id; render(); scrollTo(0, 0); },
   volver: () => { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; render(); },
   tarea: e => tocarTarea(e.dataset.t), opt: e => opcionTarea(e.dataset.t, e.dataset.o),
@@ -881,4 +881,10 @@ window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); S._ins
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 setInterval(() => { const b = document.querySelector('.side [data-k="vivo"]'); if (b) b.innerHTML = liveDot() + "En vivo"; }, 60000);
 let _movil = innerWidth < 760; addEventListener("resize", () => { const m = innerWidth < 760; if (m !== _movil) { _movil = m; if (S.mode === "w") render(); } });
+async function comprobarVersion() {
+  try { const v = (await (await fetch("version.txt?t=" + Date.now(), { cache: "no-store" })).text()).trim();
+    if (v && window.VERSION && v !== window.VERSION && !sessionStorage.getItem("recargado-" + v)) { sessionStorage.setItem("recargado-" + v, "1"); location.replace(location.pathname + "?v=" + v); } } catch (e) {}
+}
+comprobarVersion(); setInterval(comprobarVersion, 5 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarVersion(); });
 arrancar().catch(e => { console.error(e); S.mode = "login"; render(); });
