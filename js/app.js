@@ -366,7 +366,13 @@ async function guardarExtra() {
 }
 
 // ----- Arrastrar documentos -----
-async function procesarArchivos(files) {
+async function procesarArchivos(lista) {
+  // Copiar todos los archivos a memoria al instante: si vienen de Outlook o de un ZIP, Windows borra el temporal enseguida
+  const files = [];
+  for (const f of lista) {
+    try { const buf = await f.arrayBuffer(); files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
+    catch (e) { toast(`No se pudo abrir ${f.name}. Guárdalo primero en el Escritorio y arrástralo desde allí.`); }
+  }
   for (const f of files) {
     toast("Leyendo " + f.name + "…");
     const r = await intento(() => leerPDF(f, toast), "No se pudo leer " + f.name);
