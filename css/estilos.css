@@ -377,3 +377,16 @@ header .hdr .swap{height:40px;border-radius:20px;padding:0 14px}
 .seguro3 b{display:block;font-size:14.5px}.seguro3 span{display:block;font-size:12px;opacity:.9}
 .pie3{font-size:11px!important;opacity:.6!important;margin:16px 0 0!important}
 .side .sfila .swap{height:40px;align-self:center}
+/* --- v17: exposición y fichas móviles --- */
+.expob{border-color:var(--teal)!important;color:var(--teal)!important;font-weight:800}
+.expofila{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:#e3f4f5;border:1.5px solid #8fd0d5;border-radius:12px;padding:10px 12px;margin-bottom:12px}
+.expofila b{color:var(--teal);letter-spacing:.5px}.expofila span{font-size:13px;color:#2f5f63}
+.expofila .badge{margin-left:auto}
+.fmt{font-size:12px;font-weight:900;letter-spacing:1px;text-transform:uppercase;padding:6px 10px;border-radius:8px;margin:12px 0 6px}
+.fmt.am{background:#ffe57f;color:#6b5300}.fmt.pm{background:#f7b5be;color:#7d0014}
+.fm{background:#fff;border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin:6px 0}
+.fm1{display:flex;align-items:center;gap:8px;font-size:15px}.fm1 b{font-size:16px}.fm1 .pen{margin-left:auto;width:30px;height:28px}
+.fmc{font-weight:800;text-transform:uppercase;font-size:15px;margin:3px 0}
+.fm2{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:12.5px;color:var(--mut)}.fm2 b{color:var(--ink)}
+.fm3{margin-top:6px}.fm3 .vdoc{padding:5px 10px}
+.fml{font-size:12px;color:var(--mut);font-style:italic;padding:2px 4px}
