@@ -15,7 +15,7 @@ export const USUARIOS = [
 export const pinAPass = pin => `Pre-${pin}-entregas`;
 
 // Fecha simulada para probar (pon null para usar la fecha real)
-export const FECHA_PRUEBA = "2026-12-09";
+export const FECHA_PRUEBA = null;
 
 // Festivos que no salen solos (traslados y locales). Los nacionales y de Andalucía se calculan solos.
 // Miguel puede marcar más desde el planning (completo, solo mañana o solo tarde).

@@ -289,3 +289,4 @@ td.docsc{white-space:nowrap}
 .logobox img{display:block;max-height:58px;max-width:220px}
 /* visor a media pantalla en ordenador */
 @media(min-width:900px){#visorx{background:#0006}#visorx .vx{left:auto;right:12px;width:min(50vw,820px)}}
+.welcome .appico{width:64px;height:64px;border-radius:16px;margin:4px 0 12px;box-shadow:0 6px 18px #0005}

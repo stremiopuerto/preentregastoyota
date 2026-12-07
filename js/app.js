@@ -100,7 +100,7 @@ const hdr = (t, back) => (F.enPrueba() ? `<div class="prueba">MODO PRUEBA · hoy
 const ICO_ESCUDO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 function renderLogin() {
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
-  $("#root").innerHTML = `<div class="welcome"><div class="logobox"><img src="logo.png" alt="Hispaljarafe Toyota" onerror="this.parentNode.remove()"></div><div class="brand">TEAM PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
+  $("#root").innerHTML = `<div class="welcome"><div class="logobox"><img src="logo.png" alt="Hispaljarafe Toyota" onerror="this.parentNode.remove()"></div><img class="appico" src="lavadero-192.png" alt=""><div class="brand">TEAM PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
   <div class="seguro">${ICO_ESCUDO}<div><b>Web segura · libre de virus</b><span>Conexión cifrada. No se descarga ni se instala ningún archivo.</span></div></div>
   <h1>Cada entrega es nuestra carta de presentación</h1>
   <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
