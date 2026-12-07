@@ -366,13 +366,17 @@ async function guardarExtra() {
 }
 
 // ----- Arrastrar documentos -----
-const leerYa = fs => fs.map(f => ({ name: f.name, lectura: f.arrayBuffer() }));
+// Lee un archivo por tres vías distintas (Outlook a veces solo deja una), todas empezadas en el mismo instante
+function porFileReader(f) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsArrayBuffer(f); }); }
+function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arrayBuffer().then(ok, ko), ko) : ko(new Error("sin entrada"))); }
+const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
+const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, lectura: primeraBuena(ps) }; });
 async function procesarArchivos(lista) {
   // lista: [{name, lectura: Promise<ArrayBuffer>}] — la lectura ya se empezó en el mismo instante de soltar
   const files = [];
   for (const f of lista) {
     try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
-    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Prueba a arrastrarlo desde la vista previa del adjunto.`); }
+    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Prueba con el navegador Edge.`); }
   }
   for (const f of files) {
     toast("Leyendo " + f.name + "…");
@@ -623,13 +627,13 @@ document.addEventListener("dragover", e => { if (e.target.closest("#drop")) { e.
 document.addEventListener("dragleave", e => { const d = e.target.closest("#drop"); if (d) d.classList.remove("over"); });
 document.addEventListener("drop", e => {
   const d = e.target.closest("#drop"); if (!d) return; e.preventDefault(); d.classList.remove("over");
-  const dt = e.dataTransfer, fs = [];
+  const dt = e.dataTransfer, fs = [], ents = [];
   // Outlook entrega el adjunto como archivo temporal: hay que leerlo YA, dentro de este mismo evento
-  if (dt.items && dt.items.length) for (const it of dt.items) { if (it.kind === "file") { const f = it.getAsFile(); if (f) fs.push(f); } }
+  if (dt.items && dt.items.length) for (const it of dt.items) { if (it.kind === "file") { const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; const f = it.getAsFile(); if (f) { fs.push(f); ents.push(en); } } }
   if (!fs.length) fs.push(...dt.files);
-  const pdfs = fs.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
-  if (!pdfs.length) return toast(fs.length ? "Solo se aceptan PDF" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
-  procesarArchivos(leerYa(pdfs));
+  const ok = fs.map((f, i) => /\.pdf$/i.test(f.name) || f.type === "application/pdf" ? i : -1).filter(i => i >= 0);
+  if (!ok.length) return toast(fs.length ? "Solo se aceptan PDF" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
+  procesarArchivos(leerYa(ok.map(i => fs[i]), ok.map(i => ents[i])));
 });
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") cerrar(); });
