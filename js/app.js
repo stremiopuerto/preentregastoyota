@@ -108,18 +108,20 @@ function renderLogin() {
   const persona = (u, i) => `<button class="usr" data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><span class="nm"><b>${esc(u.nombre)}</b><small>${u.pin ? "PIN" : u.d}</small></span></button>`;
   const lav = USUARIOS.map((u, i) => [u, i]).filter(([u]) => u.pin), ofi = USUARIOS.map((u, i) => [u, i]).filter(([u]) => !u.pin);
   $("#root").innerHTML = `<div class="welcome w3 wj">
-  <div class="banda"><div class="bfoto"></div>
+  <div class="banda">
     <img class="logo3" src="logo.png" alt="Hispaljarafe Toyota" onerror="this.remove()">
-    <div class="marca3"><img src="lavadero-192.png?v=2" alt=""><div><b>TEAM PREENTREGAS</b><small>Preparación y entrega · Camas · v${window.VERSION || "?"}</small></div></div>
-    <h1>Cada entrega es nuestra carta de presentación</h1>
-    <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
+    <img class="appbig" src="lavadero-192.png?v=2" alt="">
+    <div class="nombreapp">TEAM PREENTREGAS</div>
+    <div class="lema">Cada entrega es nuestra carta de presentación</div>
   </div>
+  <div class="zona"><div class="cochefondo"></div>
   <div class="grupo3"><div class="tit3">Lavadero y preparación</div><div class="who3">${lav.map(([u, i]) => persona(u, i)).join("")}</div></div>
   <div class="grupo3"><div class="tit3">Oficina</div><div class="who3">${ofi.map(([u, i]) => persona(u, i)).join("")}</div></div>
   <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Instalar en este móvil</button>
   ${ios ? `<p class="ayuda">En iPhone: <b>Compartir</b> → <b>Añadir a pantalla de inicio</b></p>` : ""}
   <div class="seguro3">${ICO_VIRUS}<div><b>Libre de virus · conexión segura</b><span>No se descarga ni se instala ningún archivo</span></div></div>
-  <p class="pie3">Hispaljarafe · Nimo Gordillo Aljarafe S.L. · Uso interno</p>
+  <p class="pie3">Hispaljarafe · Nimo Gordillo Aljarafe S.L. · Uso interno · v${window.VERSION || "?"}</p>
+  </div>
 </div>`;
 }
 function pedirClave(i) {
