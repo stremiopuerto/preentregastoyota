@@ -1,0 +1,42 @@
+// Configuración pública de la app (sin contraseñas ni datos de clientes)
+export const SUPA_URL = "https://xsjisbnupgzkjyqaltvy.supabase.co";
+export const SUPA_KEY = "sb_publishable_5efg6z6JZIIGl86ULjB_Tg_DN8QFFjx";
+
+// Personas que aparecen en la pantalla de bienvenida
+export const USUARIOS = [
+  { email: "manuel@preentregas.app",   nombre: "Manuel",            ini: "M",  pin: true,  d: "App" },
+  { email: "afranco@preentregas.app",  nombre: "Antonio Franco",    ini: "AF", pin: true,  d: "App" },
+  { email: "david@preentregas.app",    nombre: "David Rete",        ini: "DR", pin: true,  d: "App" },
+  { email: "agarrido@preentregas.app", nombre: "Antonio Garrido",   ini: "AG", pin: true,  d: "App" },
+  { email: "miguel@preentregas.app",   nombre: "Miguel Martínez",   ini: "MM", pin: false, d: "App y web" },
+  { email: "edu@preentregas.app",      nombre: "Edu Sandino",       ini: "ES", pin: false, d: "Web · Seguros" },
+  { email: "varu@preentregas.app",     nombre: "Javi García Neyra", ini: "JG", pin: false, d: "Solo ver" }
+];
+export const pinAPass = pin => `Pre-${pin}-entregas`;
+
+export const FESTIVOS = ["2026-12-07","2026-12-08","2026-12-25","2027-01-01","2027-01-06"];
+
+export const COMERCIALES = {
+  FRAN: "Fran Cuder", JUAN: "Juan Lerma", PAYAN: "Javi Payán", PEPA: "Pepa", JAIME: "Jaime Mazón",
+  MARMOL: "David Mármol", CARLOS: "Carlos Guillén", PABLO: "Pablo Rivera", GEMA: "Gema",
+  ESPERANZA: "Esperanza", VARU: "Javi García Neyra", MIGUEL: "Miguel Martínez", MALAVER: "Malaver (taxis)"
+};
+
+export const MODELOS = ["Aygo X","Yaris","Yaris Cross","Corolla","Corolla Sedan","Corolla Touring Sports","Corolla Cross",
+  "C-HR","C-HR+","RAV4","bZ4X","Urban Cruiser","Land Cruiser","Hilux","Proace","Proace City","Proace Max","Proace Verso","Mirai","Highlander"];
+
+export const SLOTS = { MAÑANA: ["09:00","10:00","11:00","12:30"], TARDE: ["16:30","17:30","18:15"] };
+export const HORAS = ["09:00","09:30","10:00","10:30","11:00","11:30","12:00","12:30","16:30","17:00","17:30","18:00","18:15"];
+export const SEGUROS = ["ACTIVAR","ACTIVADO","ACTIVADO MM","ACTIVADO MAPFRE","NO"];
+export const RENTING = /KINTO|ARVAL|CAIXA/i;
+
+export const CHECKLIST = [
+  { b: "Exterior", items: ["Presión de neumáticos","Líquido limpiaparabrisas","Gomas, juntas e interior del capó","Techo y antenas","Llantas","Pasarruedas sin barro","Tapa depósito / enchufe"] },
+  { b: "Interior", items: ["Puesto del piloto","Aspirado total","Pedales","Posavasos","Quitar pegatinas","Retrovisor interior"] },
+  { b: "Preentrega", items: ["Pulir si hace falta","Pegatina de combustible","Sin testigos encendidos","Tapones en los bajos","Goterones","Alfombrillas","Cristales dentro y fuera"] },
+  { b: "Final", items: ["Matrículas con bastidor y colocadas","Caja regalo Toyota","Baliza V16","Papel en alfombrilla piloto","Neumáticos limpios con vinilo","Retirar plásticos y basura"] }
+];
+export const REPASO = ["Presión de neumáticos","Polvo exterior y goterones","Cristales dentro y fuera","Interior y aspirado rápido","Sin testigos encendidos","Matrículas colocadas","Caja regalo Toyota","Baliza V16","Papel en alfombrilla piloto"];
+
+export const TXT_RECORDATORIO = "Hola{nombre}, le escribe Miguel Martínez, de Hispaljarafe Toyota (Camas). Le recordamos su cita para la entrega de su {modelo}: {dia} {fecha} a las {hora}.\n\nPara que la entrega sea más ágil, le dejamos:\n- Vídeo para configurar la app de Toyota en su móvil: {video}\n- Guía básica de su {modelo}: {guia}\n\nAsí en la entrega podremos dedicarnos a resolver sus dudas y conectar su teléfono. Si necesita cambiar la cita, responda a este mensaje.\n\nUn saludo.";
+export const TXT_ENCUESTA = "Hola{nombre}, soy Miguel Martínez, de Hispaljarafe Toyota. Espero que esté disfrutando de su {modelo}.\n\nEn estos días le llegará por correo electrónico una breve encuesta de Toyota sobre la entrega de su vehículo. Le agradeceríamos mucho que dedicara un par de minutos a responderla: su opinión nos ayuda a mejorar.\n\nMuchas gracias y un saludo.";

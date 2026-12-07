@@ -1,0 +1,1 @@
+{ "name": "Preentregas Hispaljarafe", "short_name": "Preentregas", "start_url": "./", "display": "standalone", "background_color": "#1d1d1f", "theme_color": "#1d1d1f", "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml" }] }
