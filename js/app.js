@@ -559,7 +559,7 @@ async function revisar(tipo, d, r, fin) {
     if (tipo === "or") Object.assign(o, { or_num: v.x || null, comercial: v.comercial || null, tipo: v.tipo, accesorios: v.accesorios, marcacar: !!d.marcacar, telefono: v.telefono || null, manual: false });
     else o.matricula = v.x || null;
     if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
-    if (tipo === "or" && ex?.doc_permiso) o.cliente = ex.cliente || o.cliente;   // si ya hay permiso, se respeta su nombre
+    if (ex?.cliente && !/SIN CLIENTE/.test(ex.cliente) && (tipo === "permiso" || ex.doc_or)) o.cliente = ex.cliente;   // el nombre que ya tenía (el de la OR) se respeta
     const c = ex ? await db.cambiarCoche(ex.id, o) : await db.crearCoche(o);
     const blob = tipo === "or" ? await soloPagina(r.buffer, d.pagina || 0) : new Blob([r.buffer], { type: "application/pdf" });
     const path = `coche_${c.id}/${tipo === "or" ? "or" : "permiso"}.pdf`;

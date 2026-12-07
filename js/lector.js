@@ -157,7 +157,8 @@ export function leerPermiso(texto) {
   let modelo = modeloNormal(modeloTxt + " " + variante);
   if (motor === "electrico" && /XEKM/.test(variante)) modelo = "C-HR+";
   const rentingEmpresa = (titular.match(RENTING) || [""])[0].toUpperCase() || (rent === "S" ? "RENTING" : "");
-  return { matricula, bastidor, cliente: titular, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
+  const sinCliente = /NIMO GORDILLO|HISPALJARAFE/i.test(titular);   // coche a nombre del concesionario (stock, demo…)
+  return { matricula, bastidor, cliente: sinCliente ? "" : titular, sinCliente, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
 }
 
 export function leerOR(paginas) {
