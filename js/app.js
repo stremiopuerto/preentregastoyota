@@ -322,7 +322,7 @@ async function webBandeja() {
   const bolas = L.concat(await db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a)));
   S.cache.band = { L };
   return `<div class="top"><h1>Por citar</h1><div class="wk"><button class="ghost" data-a="extra">+ EXPO / DEMO / REPASO</button><button class="addb" data-a="manual">+ Entrega manual</button></div></div>
-  <label class="drop" id="drop"><b>Arrastra aquí las OR y los permisos</b><br>o pulsa para elegirlos. Se unen solos por bastidor.<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>
+  <label class="drop" id="drop"><b>Arrastra aquí las OR y los permisos</b><br>o pulsa para elegirlos, o pégalos con Ctrl+V. Se unen solos por bastidor.<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>
   ${[...new Map(bolas.map(c => [c.id, c])).values()].map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
   ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Chasis</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th></th></tr>
   ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""}"><td>${esc(c.modelo)}</td><td>${esc(c.chasis6 || "—")}</td><td><b>${esc(c.or_num || "—")}</b></td><td class="cli">${esc(c.cliente)}${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td>${c.doc_or ? '<span class="okc">✓</span>' : '<span class="koc">Falta</span>'}</td><td>${c.doc_permiso || c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula || "")}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal">${esc((c.accesorios || []).join(", ") || "—")}</td>
@@ -623,6 +623,13 @@ document.addEventListener("change", e => {
   if (el.classList.contains("ajimg") && el.files[0]) subirInfografia(el.dataset.m, el.files[0]);
 });
 A.guardarSeg = async () => { const v = $("#so").value.trim(); if (v) await intento(() => db.ponerSeguro(S._sid, v.toUpperCase())); cerrar(); render(); };
+// Pegar con Ctrl+V adjuntos copiados (Outlook: clic derecho en el adjunto → Copiar)
+document.addEventListener("paste", e => {
+  if (S.wview !== "band" || S.mode !== "w" || $("#modal").classList.contains("on")) return;
+  const fs = [...(e.clipboardData?.files || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!fs.length) return toast("No he recibido ningún PDF al pegar");
+  e.preventDefault(); procesarArchivos(leerYa(fs));
+});
 document.addEventListener("dragover", e => { if (e.target.closest("#drop")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; e.target.closest("#drop").classList.add("over"); } });
 document.addEventListener("dragleave", e => { const d = e.target.closest("#drop"); if (d) d.classList.remove("over"); });
 document.addEventListener("drop", e => {
