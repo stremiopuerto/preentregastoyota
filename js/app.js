@@ -107,11 +107,13 @@ function renderLogin() {
   const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
   const persona = (u, i) => `<button class="usr" data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><span class="nm"><b>${esc(u.nombre)}</b><small>${u.pin ? "PIN" : u.d}</small></span></button>`;
   const lav = USUARIOS.map((u, i) => [u, i]).filter(([u]) => u.pin), ofi = USUARIOS.map((u, i) => [u, i]).filter(([u]) => !u.pin);
-  $("#root").innerHTML = `<div class="welcome w3">
-  <img class="logo3" src="logo.png" alt="Hispaljarafe Toyota" onerror="this.remove()">
-  <div class="marca3"><img src="lavadero-192.png" alt=""><div><b>TEAM PREENTREGAS</b><small>Preparación y entrega · Camas · v${window.VERSION || "?"}</small></div></div>
-  <h1>Cada entrega es nuestra carta de presentación</h1>
-  <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
+  $("#root").innerHTML = `<div class="welcome w3 wj">
+  <div class="banda"><div class="bfoto"></div>
+    <img class="logo3" src="logo.png" alt="Hispaljarafe Toyota" onerror="this.remove()">
+    <div class="marca3"><img src="lavadero-192.png?v=2" alt=""><div><b>TEAM PREENTREGAS</b><small>Preparación y entrega · Camas · v${window.VERSION || "?"}</small></div></div>
+    <h1>Cada entrega es nuestra carta de presentación</h1>
+    <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
+  </div>
   <div class="grupo3"><div class="tit3">Lavadero y preparación</div><div class="who3">${lav.map(([u, i]) => persona(u, i)).join("")}</div></div>
   <div class="grupo3"><div class="tit3">Oficina</div><div class="who3">${ofi.map(([u, i]) => persona(u, i)).join("")}</div></div>
   <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Instalar en este móvil</button>
