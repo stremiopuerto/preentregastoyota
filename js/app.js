@@ -370,13 +370,13 @@ async function guardarExtra() {
 function porFileReader(f) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsArrayBuffer(f); }); }
 function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arrayBuffer().then(ok, ko), ko) : ko(new Error("sin entrada"))); }
 const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
-const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, lectura: primeraBuena(ps) }; });
+const leerYa = (fs, ents = []) => fs.map((f, i) => { console.log("archivo", f.name, f.size, f.type, f.lastModified); const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
 async function procesarArchivos(lista) {
   // lista: [{name, lectura: Promise<ArrayBuffer>}] — la lectura ya se empezó en el mismo instante de soltar
   const files = [];
   for (const f of lista) {
     try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
-    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Prueba con el navegador Edge.`); }
+    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name} · ${f.tam} bytes · ${f.tipo || "sin tipo"})`); }
   }
   for (const f of files) {
     toast("Leyendo " + f.name + "…");
