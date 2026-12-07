@@ -366,12 +366,13 @@ async function guardarExtra() {
 }
 
 // ----- Arrastrar documentos -----
+const leerYa = fs => fs.map(f => ({ name: f.name, lectura: f.arrayBuffer() }));
 async function procesarArchivos(lista) {
-  // Copiar todos los archivos a memoria al instante: si vienen de Outlook o de un ZIP, Windows borra el temporal enseguida
+  // lista: [{name, lectura: Promise<ArrayBuffer>}] — la lectura ya se empezó en el mismo instante de soltar
   const files = [];
   for (const f of lista) {
-    try { const buf = await f.arrayBuffer(); files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
-    catch (e) { toast(`No se pudo abrir ${f.name}. Guárdalo primero en el Escritorio y arrástralo desde allí.`); }
+    try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
+    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Prueba a arrastrarlo desde la vista previa del adjunto.`); }
   }
   for (const f of files) {
     toast("Leyendo " + f.name + "…");
@@ -612,15 +613,24 @@ document.addEventListener("change", e => {
     if (el.value === "__otro") { modal(`<h2>Seguro</h2><input id="so" placeholder="Ej.: PDTE. LLAMAR CLIENTE">${btns("Guardar", "guardarSeg")}`); S._sid = id; return; }
     intento(async () => { await db.ponerSeguro(id, el.value); toast("Seguro: " + el.value); render(); });
   }
-  if (el.id === "fdrop") procesarArchivos([...el.files]);
+  if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "dpick" && el.value) { S.pday = el.value; render(); }
   if (el.id === "hpick" && el.value) { S.hday = el.value; render(); }
   if (el.classList.contains("ajimg") && el.files[0]) subirInfografia(el.dataset.m, el.files[0]);
 });
 A.guardarSeg = async () => { const v = $("#so").value.trim(); if (v) await intento(() => db.ponerSeguro(S._sid, v.toUpperCase())); cerrar(); render(); };
-document.addEventListener("dragover", e => { if (e.target.closest("#drop")) { e.preventDefault(); e.target.closest("#drop").classList.add("over"); } });
+document.addEventListener("dragover", e => { if (e.target.closest("#drop")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; e.target.closest("#drop").classList.add("over"); } });
 document.addEventListener("dragleave", e => { const d = e.target.closest("#drop"); if (d) d.classList.remove("over"); });
-document.addEventListener("drop", e => { const d = e.target.closest("#drop"); if (!d) return; e.preventDefault(); d.classList.remove("over"); procesarArchivos([...e.dataTransfer.files].filter(f => /pdf$/i.test(f.name) || f.type === "application/pdf")); });
+document.addEventListener("drop", e => {
+  const d = e.target.closest("#drop"); if (!d) return; e.preventDefault(); d.classList.remove("over");
+  const dt = e.dataTransfer, fs = [];
+  // Outlook entrega el adjunto como archivo temporal: hay que leerlo YA, dentro de este mismo evento
+  if (dt.items && dt.items.length) for (const it of dt.items) { if (it.kind === "file") { const f = it.getAsFile(); if (f) fs.push(f); } }
+  if (!fs.length) fs.push(...dt.files);
+  const pdfs = fs.filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  if (!pdfs.length) return toast(fs.length ? "Solo se aceptan PDF" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
+  procesarArchivos(leerYa(pdfs));
+});
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") cerrar(); });
 
