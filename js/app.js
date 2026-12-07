@@ -96,7 +96,7 @@ const hdr = (t, back) => `<header>${back ? `<button class="back" data-a="${back}
 
 // ---------------- Login ----------------
 function renderLogin() {
-  $("#root").innerHTML = `<div class="welcome"><div class="brand">PREENTREGAS<small>Hispaljarafe · Camas</small></div>
+  $("#root").innerHTML = `<div class="welcome"><div class="brand">PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
   <h1>Cada entrega es nuestra carta de presentación</h1>
   <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
   <div class="who">${USUARIOS.map((u, i) => `<button data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><b>${esc(u.nombre)}</b><span>${u.d}</span></button>`).join("")}</div></div>`;
@@ -256,7 +256,7 @@ async function renderWeb() {
   if (!items.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = items[0][0];
   const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, hist: webHist, aj: webAjustes };
   let html; try { html = await vistas[S.wview](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
-  $("#root").innerHTML = `<div class="web"><div class="side"><h2>Preentregas</h2><button class="sbox" data-a="buscar">Buscar cliente, chasis, matrícula, OR…</button><nav>${items.map(([k, t]) => `<button class="${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${t}</button>`).join("")}</nav>
+  $("#root").innerHTML = `<div class="web"><div class="side"><h2>Preentregas <small style="font-size:11px;opacity:.5">v${window.VERSION || "?"}</small></h2><button class="sbox" data-a="buscar">Buscar cliente, chasis, matrícula, OR…</button><nav>${items.map(([k, t]) => `<button class="${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${t}</button>`).join("")}</nav>
   ${esAdmin() ? `<nav style="margin-top:auto"><button data-a="app">Abrir la app</button><button class="${S.wview === "aj" ? "on" : ""}" data-a="wv" data-k="aj">Ajustes</button></nav>` : ""}<button class="me" data-a="salir" style="${esAdmin() ? "" : "margin-top:auto"}"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div><div class="main">${html}</div></div>`;
 }
 const segClase = v => !v ? "ar" : /^ACTIVAR$/.test(v) ? "ar" : /ACTIVADO/.test(v) ? "act" : /^NO$/.test(v) ? "no" : "otro";
