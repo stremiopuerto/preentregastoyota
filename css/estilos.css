@@ -222,3 +222,39 @@ tr.click{cursor:pointer}tr.click:hover td{filter:brightness(.96)}
 .defect .ph{border:0;cursor:pointer}
 .welcome .who{grid-template-columns:1fr 1fr}
 @media(max-width:700px){.web{flex-direction:column}.side{position:static;width:auto;height:auto}.grid2{grid-template-columns:1fr}.main{padding:14px}.week{grid-template-columns:1fr}}
+/* --- v8: mejoras 07/12 --- */
+td.cli,.cli b{text-transform:uppercase}
+td.cli{font-weight:400}
+.side h2 small{font-size:11px;opacity:.5;font-weight:600}
+.side .sbox{display:flex;align-items:center;gap:8px;width:100%;background:#fff;color:#55555a;border:0;border-radius:10px;padding:10px 11px;margin:0 0 16px;font-size:13px;font-weight:600;cursor:pointer;text-align:left}
+.side .sbox svg{flex:none}
+.side nav.abajo{margin-top:auto;border-top:1px solid #ffffff22;padding-top:8px}
+.side nav.abajo + .me{margin-top:10px}
+.side nav button.nwa{color:#7ee2a3}.side nav button.nwa.on{background:#1f9d55;color:#fff}
+.side nav button.ntaxi{color:#9cc2ff}.side nav button.ntaxi.on{background:var(--blue);color:#fff}
+.side nav button{justify-content:flex-start;align-items:center;gap:8px}
+.live{display:inline-block;width:9px;height:9px;border-radius:50%;background:#2ecc71;box-shadow:0 0 0 0 #2ecc71aa;animation:latido 1.4s infinite;vertical-align:middle;margin-right:8px}
+@keyframes latido{0%{box-shadow:0 0 0 0 #2ecc71aa;opacity:1}70%{box-shadow:0 0 0 8px #2ecc7100;opacity:.55}100%{box-shadow:0 0 0 0 #2ecc7100;opacity:1}}
+.prueba{background:#5b4bb7;color:#fff;font-size:12px;font-weight:800;letter-spacing:.5px;text-align:center;padding:6px 10px;border-radius:8px;margin-bottom:12px}
+.app .prueba{border-radius:0;margin:0}
+.pen{border:1px solid var(--line);background:#fff;border-radius:8px;width:32px;height:30px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
+.pen:hover{background:var(--ink);color:#fff}
+.b-phev{background:#e0f3ff;color:#0b5c8f;border:1px solid #9fd3f5}.b-bev{background:#dff7e8;color:#137a3e;border:1px solid #8fd8ab}
+.drop.peq{padding:11px;margin:-4px 0 14px;font-size:13px}
+.drop b{color:var(--ink)}
+.festsel{width:auto;margin:0;padding:6px 8px;font-size:13px;border-radius:8px}
+.festsel.on{background:#efe9ff;border-color:#a898e6;color:#4a3a9e;font-weight:800}
+.festtag{display:block;font-size:10.5px;font-weight:900;letter-spacing:.6px;color:#4a3a9e;margin-top:2px}
+.wcol.fest{background:#efe9ff;border-color:#c9bdf3}
+.festrow td{background:#efe9ff!important;color:#4a3a9e;font-weight:900;letter-spacing:1px;text-align:center}
+.festrow2 td{background:#f6f2ff}
+.festbig{background:#efe9ff;color:#4a3a9e;font-size:30px;font-weight:900;letter-spacing:4px;text-align:center;padding:40px 10px}
+.festbig small{display:block;font-size:14px;letter-spacing:0;font-weight:700;margin-top:6px;opacity:.8}
+.ro{padding:10px 0;font-weight:700;color:var(--mut)}
+.vdoc{padding:5px 9px;font-size:12.5px}
+.welcome .logo{max-height:64px;max-width:200px;margin-bottom:16px;filter:brightness(0) invert(1)}
+.seguro{display:flex;align-items:center;gap:11px;background:#1f9d55;color:#fff;border-radius:14px;padding:10px 14px;margin-top:18px;max-width:380px;box-shadow:0 4px 18px #0004}
+.seguro b{display:block;font-size:14.5px}.seguro span{display:block;font-size:12px;opacity:.9}
+.instalar{margin-top:18px;background:#fff;color:var(--red);border:0;border-radius:12px;padding:12px 16px;font-weight:800;font-size:15px;cursor:pointer}
+.welcome .ayuda{font-size:13px;margin-top:12px;opacity:.85}
+.wcol .wh span.festtag{background:#d9cff7;color:#4a3a9e;font-weight:900}

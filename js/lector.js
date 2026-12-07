@@ -17,7 +17,7 @@ function cargarScript(src, global) {
 }
 
 // Agrupa los trozos de texto de una página en líneas, como "pdftotext -layout"
-function lineasDePagina(items) {
+export function lineasDePagina(items) {
   const filas = [];
   items.filter(i => i.str && i.str.trim()).forEach(i => {
     const y = i.transform[5], x = i.transform[4];
@@ -95,6 +95,21 @@ export function tipoDocumento(texto) {
 }
 
 const VIN = /\b([A-HJ-NPR-Z0-9]{16,17})\b/;
+// Arregla los errores típicos del reconocimiento de imagen en un bastidor (O→0, I→1, Q→0) y quita espacios
+export function bastidorLimpio(s) {
+  const t = (s || "").toUpperCase().replace(/[\s.\-]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1");
+  return /^[A-HJ-NPR-Z0-9]{16,17}$/.test(t) ? t : "";
+}
+// Busca un bastidor en un texto: primero tras la palabra BASTIDOR, después cualquier código de fábrica conocido
+const FABRICAS = "JTM|JTD|JTN|JTE|JTH|JTK|JTL|JTJ|JTF|NMT|SB1|YAR|VNK|MR0|MR1|AHT|TMB|TW1|5TD|4T1|2T3";
+export function buscarBastidor(t) {
+  const u = (t || "").toUpperCase();
+  const tras = u.match(/BASTIDOR[^A-Z0-9]{0,6}([A-Z0-9][A-Z0-9 ]{14,22})/);
+  if (tras) { for (let n = 17; n >= 16; n--) { const b = bastidorLimpio(tras[1].replace(/\s/g, "").slice(0, n)); if (b) return b; } }
+  const m = u.match(new RegExp("\\b((?:" + FABRICAS + ")[A-Z0-9]{13,14})\\b"));
+  if (m) return bastidorLimpio(m[1]);
+  const v = u.match(VIN); return v ? v[1] : "";
+}
 const limpiar = s => (s || "").replace(/\s{2,}.*/, "").trim();
 
 export function modeloNormal(txt) {
@@ -118,7 +133,7 @@ export function modeloNormal(txt) {
 export function leerPermiso(texto) {
   const g = (re) => { const m = texto.match(re); return m ? m[1].trim() : ""; };
   const matricula = g(/Matr[ií]cula:\s*([0-9]{4}\s?[A-Z]{3})/).replace(/\s/g, "");
-  const bastidor = g(/Bastidor:\s*([A-HJ-NPR-Z0-9]{16,17})/);
+  const bastidor = bastidorLimpio(g(/Bastidor:\s*([A-Z0-9]{16,17})/)) || buscarBastidor(texto);
   const titular = limpiar(g(/Titular:\s*([^\n]+)/));
   const modeloTxt = limpiar(g(/Modelo:\s*([^\n]+)/));
   const variante = limpiar(g(/Variante:\s*([^\n]+)/));
@@ -131,7 +146,7 @@ export function leerPermiso(texto) {
   let modelo = modeloNormal(modeloTxt + " " + variante);
   if (motor === "electrico" && /XEKM/.test(variante)) modelo = "C-HR+";
   const rentingEmpresa = (titular.match(RENTING) || [""])[0].toUpperCase() || (rent === "S" ? "RENTING" : "");
-  return { matricula, bastidor, cliente: titular, modelo, motor, renting: rentingEmpresa || null };
+  return { matricula, bastidor, cliente: titular, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
 }
 
 export function leerOR(paginas) {
@@ -140,8 +155,7 @@ export function leerOR(paginas) {
   if (idx < 0) idx = 0;
   const t = paginas[idx];
   const or_num = (t.match(/TDN-?\s?\d{2}\s+(\d{4,6})/) || [])[1] || "";
-  let bastidor = (t.match(/BASTIDOR:?\s*([A-HJ-NPR-Z0-9]{16,17})/i) || [])[1] || "";
-  if (!bastidor) { const m = t.replace(/ (?=[A-Z0-9]{3,} )/g, " ").match(VIN); bastidor = m ? m[1] : ""; }
+  const bastidor = buscarBastidor(t) || buscarBastidor(paginas.join("\n"));
   // Cliente: "contacto de referencia" (OR de taller) o el primer cliente
   let cliente = "";
   const ref = t.split(/contacto de referencia\)?/i)[1];
@@ -152,9 +166,10 @@ export function leerOR(paginas) {
   const mv = (t.split(/MARCA\s*-\s*MODELO\s*-\s*VERSI[OÓ]N[^\n]*\n/i)[1] || "").split("\n").slice(0, 3).join(" ");
   const modeloTxt = mv || (t.match(/Toyota[^\n]{0,120}/i) || [""])[0];
   const modelo = modeloNormal(modeloTxt);
-  let motor = "normal";
-  if (/PLUG-?IN/i.test(modeloTxt)) motor = "enchufable";
-  if (/ELECTRIC|EL[EÉ]CTRICO|BZ4X|C-HR\+/i.test(modeloTxt)) motor = "electrico";
+  let motor = "normal", motorSeguro = false;
+  if (/PLUG-?IN|PHEV/i.test(modeloTxt)) { motor = "enchufable"; motorSeguro = true; }
+  if (/ELECTRIC|EL[EÉ]CTRICO|BEV|BZ4X|C-HR\+/i.test(modeloTxt)) { motor = "electrico"; motorSeguro = true; }
+  if (motor === "normal" && /HYBRID|H[IÍ]BRIDO|HEV|GASOLINA|DI[EÉ]SEL|D-4D/i.test(modeloTxt)) motorSeguro = true;
   // Operaciones
   const ops = [];
   const L = t.split("\n").map(l => l.trim()).filter(Boolean);
@@ -186,7 +201,7 @@ export function leerOR(paginas) {
   const bola = accesorios.some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a));
   const telefono = ((t.match(/\+?34\s?([6-9](?:\s?\d){8})/) || [])[1] || "").replace(/\s/g, "");
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
-  return { pagina: idx, or_num, bastidor, cliente, modelo, motor, comercial, tipo, accesorios, marcacar, bola, telefono, renting };
+  return { pagina: idx, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
 }
 
 function detectarComercial(u) {

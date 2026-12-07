@@ -14,7 +14,15 @@ export const USUARIOS = [
 ];
 export const pinAPass = pin => `Pre-${pin}-entregas`;
 
-export const FESTIVOS = ["2026-12-07","2026-12-08","2026-12-25","2027-01-01","2027-01-06"];
+// Fecha simulada para probar (pon null para usar la fecha real)
+export const FECHA_PRUEBA = "2026-12-09";
+
+// Festivos que no salen solos (traslados y locales). Los nacionales y de Andalucía se calculan solos.
+// Miguel puede marcar más desde el planning (completo, solo mañana o solo tarde).
+export const FESTIVOS = ["2026-12-07"];
+
+export const TIPOS = [["entrega", "VN"], ["renting", "Renting"], ["taxi", "Taxi"], ["expo", "Expo"], ["demo", "Demo"], ["sustitutivo", "Sustitutivo"]];
+export const DUDOSOS = ["C-HR", "RAV4"];   // modelos que pueden ser enchufables o eléctricos sin que la OR lo diga
 
 export const COMERCIALES = {
   FRAN: "Fran Cuder", JUAN: "Juan Lerma", PAYAN: "Javi Payán", PEPA: "Pepa", JAIME: "Jaime Mazón",

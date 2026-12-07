@@ -1,7 +1,7 @@
 import * as db from "./db.js";
-import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA } from "./config.js";
+import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -26,6 +26,7 @@ const ICO_LUPA = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" st
 // ---------------- Lógica de coches ----------------
 const isLC = c => /land/i.test(c.modelo || "");
 const cargar100 = c => c.motor === "electrico" || c.motor === "enchufable";
+const dudoso = c => DUDOSOS.includes(c.modelo) && c.motor === "normal" && !c.motor_ok && !c.doc_permiso;
 const notas = c => (c.notas || "").split(",").map(x => x.trim()).filter(Boolean);
 const placasOficina = c => !!c.renting && RENTING.test(c.renting);
 function tareasDe(c) {
@@ -42,6 +43,7 @@ function tareasDe(c) {
       if (cargar100(c)) items.splice(2, 0, { id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" });
       (c.accesorios || []).forEach((a, k) => items.push({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a }));
       if (c.marcacar) items.push({ id: "mc", t: "Marcacar", x: "OR" });
+      if (dudoso(c)) items.splice(2, 0, { id: "cargadud", t: "Mirar si es enchufable o eléctrico: si lo es, cargar al 100 %", x: "COMPROBAR" });
     }
     return { b: blk.b, items };
   });
@@ -67,7 +69,7 @@ function etiquetas(c) {
   notas(c).forEach(n => L.push(`<span class="l red">${esc(n)}</span>`));
   return `<div class="lab">${L.join("")}</div>`;
 }
-const claves = c => [...(c.accesorios || []).map(a => "Accesorio: " + a), ...(cargar100(c) ? ["Cargar al 100 %"] : []), ...(c.marcacar ? ["Marcacar"] : []), ...(isLC(c) ? ["Rueda de repuesto"] : [])];
+const claves = c => [...(c.accesorios || []).map(a => "Accesorio: " + a), ...(cargar100(c) ? ["Cargar al 100 %"] : []), ...(dudoso(c) ? ["¿Enchufable? Comprobar"] : []), ...(c.marcacar ? ["Marcacar"] : []), ...(isLC(c) ? ["Rueda de repuesto"] : [])];
 const matHTML = c => !c.matricula ? `<span class="mat none">${placasOficina(c) && !c.paquete_postal ? "Esperando paquete" : "Sin matrícula"}</span>` : `<span class="mat ${placasOficina(c) ? "blue" : ""}">${esc(c.matricula)}</span>`;
 function tarjeta(c, T, PD) {
   const s = progreso(c, T), [e, cls] = estado(c, T, PD), fin = c.fin_at && e === "Terminado", fl = faltan(c, T);
@@ -92,14 +94,19 @@ async function render() {
   if (S.view === "pend") return renderPendApp();
   if (S.view === "hist") return renderHistApp();
 }
-const hdr = (t, back) => `<header>${back ? `<button class="back" data-a="${back}">‹</button>` : ""}<h1 style="flex:1">${esc(t)}</h1><div class="hdr"><button class="sbtn" data-a="buscar" aria-label="Buscar">${ICO_LUPA}</button><button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div></header>`;
+const hdr = (t, back) => (F.enPrueba() ? `<div class="prueba">MODO PRUEBA · hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "") + `<header>${back ? `<button class="back" data-a="${back}">‹</button>` : ""}<h1 style="flex:1">${esc(t)}</h1><div class="hdr"><button class="sbtn" data-a="buscar" aria-label="Buscar">${ICO_LUPA}</button><button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div></header>`;
 
 // ---------------- Login ----------------
+const ICO_ESCUDO = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
 function renderLogin() {
-  $("#root").innerHTML = `<div class="welcome"><div class="brand">PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
+  const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
+  $("#root").innerHTML = `<div class="welcome"><img class="logo" src="logo.png" alt="" onerror="this.remove()"><div class="brand">TEAM PREENTREGAS<small>Hispaljarafe · Camas · versión ${window.VERSION || "?"}</small></div>
+  <div class="seguro">${ICO_ESCUDO}<div><b>Web segura · libre de virus</b><span>Conexión cifrada. No se descarga ni se instala ningún archivo.</span></div></div>
   <h1>Cada entrega es nuestra carta de presentación</h1>
   <p>El cliente solo ve el coche que le damos. Que salga perfecto depende de todos: detalle a detalle, en equipo.</p>
-  <div class="who">${USUARIOS.map((u, i) => `<button data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><b>${esc(u.nombre)}</b><span>${u.d}</span></button>`).join("")}</div></div>`;
+  <div class="who">${USUARIOS.map((u, i) => `<button data-a="elegir" data-i="${i}"><span class="av">${u.ini}</span><b>${esc(u.nombre)}</b><span>${u.d}</span></button>`).join("")}</div>
+  <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Poner Team Preentregas en la pantalla de inicio</button>
+  ${ios ? `<p class="ayuda">En iPhone: pulsa <b>Compartir</b> y luego <b>Añadir a pantalla de inicio</b>.</p>` : ""}</div>`;
 }
 function pedirClave(i) {
   const u = USUARIOS[i];
@@ -128,9 +135,10 @@ async function arrancar() {
   S.perfil = await db.miPerfil(ses.user.id);
   if (!S.perfil) { await db.salir(); toast("Este usuario no tiene perfil. Avisa a Miguel."); S.mode = "login"; return render(); }
   S.uid = ses.user.id;
-  (await db.perfiles()).forEach(p => S.gente[p.id] = p);
+  const [gente, aj] = await Promise.all([db.perfiles(), db.ajustes().catch(() => ({}))]);
+  gente.forEach(p => S.gente[p.id] = p);
   if (puedeMarcar()) intento(db.apuntarJornada);
-  S.ajustes = await intento(db.ajustes) || {};
+  S.ajustes = aj || {}; F.ponerFestivos(S.ajustes.festivos);
   const r = S.perfil.rol;
   S.mode = r === "prep" ? "m" : "w"; S.wview = r === "invitado" ? "vivo" : "plan";
   if (esAdmin()) intento(limpiezaDocs);
@@ -226,7 +234,7 @@ async function verDoc(path, foto) {
 async function datosPend() {
   const [PD, N] = await Promise.all([db.pendientes(), db.pendienteNotas()]);
   const ids = [...new Set(PD.map(p => p.coche_id))];
-  const C = {}; for (const id of ids) { const c = await db.coche(id); if (c) C[id] = c; }
+  const C = {}; (await db.cochesIds(ids)).forEach(c => C[c.id] = c);
   return { PD, N, C };
 }
 function pendHTML({ PD, N, C }) {
@@ -249,48 +257,89 @@ async function renderHistApp() {
 }
 
 // ---------------- WEB ----------------
-const MENU = () => S.perfil.rol === "admin" ? [["plan", "Planning"], ["band", "Por citar"], ["vivo", "En vivo"], ["wa", "WhatsApp"], ["pend", "Pendientes"], ["taxi", "Taxis"], ["hist", "Historial"]]
-  : S.perfil.rol === "seguros" ? [["plan", "Planning"]] : [["vivo", "En vivo"], ["plan", "Planning"]];
+const MENU = () => S.perfil.rol === "admin"
+  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"]], abajo: [["pend", "Pendientes"], ["hist", "Historial"]] }
+  : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning"]], abajo: [] };
+const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : "";
+const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
+const bannerPrueba = () => F.enPrueba() ? `<div class="prueba">MODO PRUEBA · la app cree que hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "";
 async function renderWeb() {
-  const items = MENU();
-  if (!items.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = items[0][0];
+  const M = MENU(), todos = [...M.arriba, ...M.abajo];
+  if (!todos.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = M.arriba[0][0];
+  // 1) el menú aparece al instante; 2) el contenido cuando llegan los datos
+  if (!$("#root > .web")) $("#root").innerHTML = `<div class="web"><div class="side"></div><div class="main"></div></div>`;
+  $(".side").innerHTML = `<h2>Team Preentregas <small>v${window.VERSION || "?"}</small></h2>
+  <button class="sbox" data-a="buscar">${ICO_LUPA}<span>Buscar cliente, bastidor, matrícula, OR…</span></button>
+  <nav>${M.arriba.map(navBtn).join("")}</nav>
+  <nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? `<button data-a="app">Abrir la app</button>${navBtn(["aj", "Ajustes"])}` : ""}</nav>
+  <button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button>`;
   const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, hist: webHist, aj: webAjustes };
-  let html; try { html = await vistas[S.wview](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
-  $("#root").innerHTML = `<div class="web"><div class="side"><h2>Preentregas <small style="font-size:11px;opacity:.5">v${window.VERSION || "?"}</small></h2><button class="sbox" data-a="buscar">Buscar cliente, chasis, matrícula, OR…</button><nav>${items.map(([k, t]) => `<button class="${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${t}</button>`).join("")}</nav>
-  ${esAdmin() ? `<nav style="margin-top:auto"><button data-a="app">Abrir la app</button><button class="${S.wview === "aj" ? "on" : ""}" data-a="wv" data-k="aj">Ajustes</button></nav>` : ""}<button class="me" data-a="salir" style="${esAdmin() ? "" : "margin-top:auto"}"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button></div><div class="main">${html}</div></div>`;
+  const turno = S._turno = (S._turno || 0) + 1, vista = S.wview;
+  let html; try { html = await vistas[vista](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
+  if (turno !== S._turno) return;                  // llegó otra pantalla mientras tanto
+  $(".main").innerHTML = bannerPrueba() + html;
 }
 const segClase = v => !v ? "ar" : /^ACTIVAR$/.test(v) ? "ar" : /ACTIVADO/.test(v) ? "act" : /^NO$/.test(v) ? "no" : "otro";
+const ICO_LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
+const lapiz = (accion, id, t = "Editar") => `<button class="pen" data-a="${accion}" data-id="${id}" title="${t}" aria-label="${t}">${ICO_LAPIZ}</button>`;
+const MOTOR = { normal: "Gasolina / híbrido", enchufable: "Enchufable (PHEV)", electrico: "Eléctrico (BEV)" };
+const motorBadge = c => dudoso(c) ? '<span class="badge b-yel" title="La OR no aclara si es enchufable o eléctrico">¿PHEV / BEV?</span>' : c.motor === "enchufable" ? '<span class="badge b-phev">PHEV</span>' : c.motor === "electrico" ? '<span class="badge b-bev">BEV</span>' : "";
+const tipoTxt = t => (TIPOS.find(x => x[0] === t) || [t, t || "VN"])[1];
+const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><b>Subir OR y permisos</b> · arrástralos aquí o pulsa para elegirlos<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`;
+
+// ----- Planning -----
+const estadoDia = d => F.finde(d) ? "finde" : F.festivo(d);   // null | finde | completo | mañana | tarde
+function festSel(d) {
+  if (!esAdmin() || F.finde(d)) return "";
+  const v = F.festivo(d) || "laborable";
+  return `<select id="festSel" class="festsel ${v !== "laborable" ? "on" : ""}" title="Marcar festivo">${[["laborable", "Día laborable"], ["completo", "FESTIVO todo el día"], ["mañana", "FESTIVO por la mañana"], ["tarde", "FESTIVO por la tarde"]].map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+}
 async function webPlan() {
   const edit = esAdmin(), seg = S.perfil.rol === "seguros";
-  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="addb" data-a="manual">+ Entrega manual</button>` : ""}</div></div>`;
+  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
   if (S.pview === "sem") {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
     return head + `<div class="dnav"><button class="arr" data-a="dmove" data-n="-7">‹</button><b>Semana ${F.corta(W[0])} – ${F.corta(W[4])}</b><button class="arr" data-a="dmove" data-n="7">›</button></div>
-    <div class="week">${W.map(d => { const rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); return `<div class="wcol ${d === F.hoy() ? "today" : ""}"><button class="wh" data-a="irdia" data-d="${d}">${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}${!F.laborable(d) ? "<span>Festivo</span>" : ""}</button>
-     ${rs.map(c => `<div class="we ${(c.entrega_hora || "") > "14" ? "pm" : "am"}"><b>${esc(c.entrega_hora || "")}h</b> ${esc(c.modelo)}<br><span>${esc(c.cliente)}</span></div>`).join("") || `<div class="wfree">Sin entregas</div>`}</div>`; }).join("")}</div>`;
+    <div class="week">${W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); return `<div class="wcol ${d === F.hoy() ? "today" : ""} ${fe === "completo" ? "fest" : ""}"><button class="wh" data-a="irdia" data-d="${d}">${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}${fe ? `<span class="festtag">FESTIVO${fe === "completo" ? "" : " " + fe.toUpperCase()}</span>` : ""}</button>
+     ${rs.map(c => `<div class="we ${(c.entrega_hora || "") > "14" ? "pm" : "am"}">${esc(c.entrega_hora || "")}h ${esc(c.modelo)}<br><b>${esc((c.cliente || "").toUpperCase())}</b></div>`).join("") || `<div class="wfree">${fe === "completo" ? "FESTIVO" : "Sin entregas"}</div>`}</div>`; }).join("")}</div>`;
   }
-  const L = await db.cochesEntrega(S.pday, S.pday), SG = await db.seguros(L.map(c => c.id)), T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id)), PD = (await db.pendientes()).filter(p => !p.cerrado);
+  const L = await db.cochesEntrega(S.pday, S.pday), conPrep = L.filter(c => c.prep_dia).map(c => c.id);
+  const [SG, T, PD, wa] = await Promise.all([db.seguros(L.map(c => c.id)), db.tareas(conPrep), db.pendientes(), esAdmin() ? pendWA() : null]);
+  const PDa = PD.filter(p => !p.cerrado);
   S.cache.plan = { L };
   const sg = id => (SG.find(x => x.coche_id === id) || {}).valor || "ACTIVAR";
-  const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PD); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
-  const fila = (c, cls) => `<tr class="${cls}${edit ? " click" : ""}" ${edit ? `data-a="editar" data-id="${c.id}"` : ""}><td><b>${esc(c.entrega_hora || "")}h</b></td><td>${esc(c.modelo)}</td><td>${esc(c.chasis6 || "—")}</td><td class="cli">${esc(c.cliente)}${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td>${esc(c.comercial || "—")}</td>
+  const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
+  const fila = (c, cls) => `<tr class="${cls}"><td>${esc(c.entrega_hora || "")}h</td><td>${esc(c.modelo)} ${motorBadge(c)}</td><td><b>${esc(c.chasis6 || "—")}</b></td><td class="cli"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td>${esc(c.comercial || "—")}</td>
    <td>${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
-   <td>${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td>${prepCell(c)}</td></tr>`;
+   <td>${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td>${prepCell(c)}</td><td>${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
+  const fe = estadoDia(S.pday);
   const turno = t => { const pm = t === "TARDE", dentro = h => pm ? (h || "") > "14" : (h || "") <= "14"; const rs = L.filter(c => dentro(c.entrega_hora));
+    const cab = `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="9">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>`;
+    if (fe === (pm ? "tarde" : "mañana")) return cab + `<tr class="festrow"><td colspan="9">FESTIVO${rs.length ? " · ojo, hay citas a esta hora" : ""}</td></tr>` + rs.map(c => fila(c, "festrow2")).join("");
     const hs = [...new Set([...SLOTS[t], ...rs.map(c => c.entrega_hora)])].sort((a, b) => HORAS.indexOf(a) - HORAS.indexOf(b)); let z = 0;
-    return `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="8">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>` + hs.map(h => { const xs = rs.filter(c => c.entrega_hora === h);
-      if (!xs.length) return `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td><b>${h}h</b></td><td colspan="7">Libre</td></tr>`;
+    return cab + hs.map(h => { const xs = rs.filter(c => c.entrega_hora === h);
+      if (!xs.length) return `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td>${h}h</td><td colspan="8">Libre</td></tr>`;
       return xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
-  const nwa = esAdmin() ? (await pendWA()).n : 0;
-  return head + `<div class="dnav"><button class="ghost" ${S.pday === F.hoy() ? "disabled" : ""} data-a="irdia" data-d="${F.hoy()}">Hoy</button><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button><input type="date" id="dpick" value="${S.pday}">
-  ${nwa ? `<button class="wapill" data-a="wv" data-k="wa">${nwa} WhatsApp por enviar hoy</button>` : ""}</div>
+  const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
+  const cuerpo = fe === "finde" ? `<div class="empty"><b>Fin de semana</b>Sin entregas</div>`
+    : fe === "completo" ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>${L.length ? `<div class="note">Ojo: hay ${L.length} cita${L.length > 1 ? "s" : ""} puesta${L.length > 1 ? "s" : ""} este día.</div>` + tabla : ""}` : tabla;
+  return head + `<div class="dnav"><button class="ghost" ${S.pday === F.hoy() ? "disabled" : ""} data-a="irdia" data-d="${F.hoy()}">Hoy</button><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button><input type="date" id="dpick" value="${S.pday}">${festSel(S.pday)}
+  ${wa && wa.n ? `<button class="wapill" data-a="wv" data-k="wa">${wa.n} WhatsApp por enviar hoy</button>` : ""}</div>
   ${seg ? `<div class="note">Edu: la columna <b>Seguro</b> es tuya. Elige del desplegable o escribe lo que necesites.</div>` : ""}
-  <div class="day">${!F.laborable(S.pday) ? `<div class="empty"><b>Festivo o fin de semana</b>Sin entregas</div>` : `<table><tr><th>Hora</th><th>Modelo</th><th>Chasis</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`}</div>`;
+  <div class="day ${fe === "completo" ? "festday" : ""}">${cuerpo}</div>`;
 }
-const diaSel = (id, val) => `<select id="${id}">${[...new Set([val, ...F.siguientesLaborables(F.hoy(), 40)])].filter(Boolean).sort().map(d => `<option value="${d}" ${d === val ? "selected" : ""}>${F.diaSemana(d)} ${F.corta(d)}</option>`).join("")}</select>`;
+async function marcarFestivo(v) {
+  const m = { ...(S.ajustes.festivos || {}) };
+  const oficial = F.oficiales(+S.pday.slice(0, 4))[S.pday] || FESTIVOS.includes(S.pday);
+  if (v === "laborable" && !oficial) delete m[S.pday]; else if (v === "completo" && oficial) delete m[S.pday]; else m[S.pday] = v;
+  await intento(async () => { await db.guardarAjuste("festivos", m); S.ajustes.festivos = m; F.ponerFestivos(m); toast(v === "laborable" ? "Día laborable" : "Marcado FESTIVO" + (v === "completo" ? "" : " por la " + v)); render(); });
+}
+const diaSel = (id, val) => `<select id="${id}">${[...new Set([val, ...F.siguientesLaborables(F.hoy(), 40)])].filter(Boolean).sort().map(d => `<option value="${d}" ${d === val ? "selected" : ""}>${F.diaSemana(d)} ${F.corta(d)}${F.festivo(d) ? " · FESTIVO " + F.festivo(d).toUpperCase() : ""}</option>`).join("")}</select>`;
 const horaSel = (id, val) => `<select id="${id}"><optgroup label="Mañana">${SLOTS.MAÑANA.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Tarde">${SLOTS.TARDE.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Otras">${HORAS.filter(h => !SLOTS.MAÑANA.includes(h) && !SLOTS.TARDE.includes(h)).map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup></select>`;
 const comSel = (id, val) => `<select id="${id}"><option value="">—</option>${Object.entries(COMERCIALES).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
 const modeloIn = (id, v) => `<input id="${id}" list="modelos" value="${esc(v || "")}" placeholder="Empieza a escribir…"><datalist id="modelos">${MODELOS.map(m => `<option value="${m}">`).join("")}</datalist>`;
+const motorSel = (id, v) => `<select id="${id}">${Object.entries(MOTOR).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+const tipoSel = (id, v) => `<select id="${id}">${TIPOS.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
 const mismoDia = `<label class="chkl"><input type="checkbox" id="same"> Preparar el mismo día de la entrega (añade HACER 1º)</label>`;
 const prepPara = (fecha, same) => same ? fecha : F.laborableAnterior(fecha);
 function avisoPrep(fid, oid) {
@@ -302,7 +351,7 @@ async function editarCita(id) {
   modal(`<h2>Editar cita</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}${c.or_num ? " · OR " + esc(c.or_num) : ""}</p>
   <div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("ed", c.entrega_fecha)}</div><div style="flex:1"><label>Hora</label>${horaSel("eh", c.entrega_hora)}</div></div>${mismoDia}
   <div class="two"><div style="flex:1"><label>Cliente</label><input id="ec" value="${esc(c.cliente)}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("em", c.modelo)}</div></div>
-  <label>Comercial</label>${comSel("ev", c.comercial)}
+  <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("emo", c.motor)}</div><div style="flex:1"><label>Comercial</label>${comSel("ev", c.comercial)}</div></div>
   <div class="two"><div style="flex:1"><label>Teléfono (para WhatsApp)</label><input id="et" value="${esc(c.telefono || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="emat" value="${esc(c.matricula || "")}"></div></div>
   ${c.renting ? `<label class="chkl"><input type="checkbox" id="epost" ${c.paquete_postal ? "checked" : ""}> Paquete postal recibido (permiso y placas)</label>` : ""}
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="notas" value="${esc(c.notas || "")}">
@@ -312,25 +361,81 @@ async function editarCita(id) {
 }
 async function guardarCita(id) {
   const c = S.cache.plan.L.find(x => x.id === id), f = $("#ed").value, same = $("#same").checked;
-  const patch = { entrega_fecha: f, entrega_hora: $("#eh").value, prep_dia: prepPara(f, same), cliente: $("#ec").value.trim(), modelo: $("#em").value.trim(), comercial: $("#ev").value, notas: $("#notas").value.trim(), telefono: $("#et").value.replace(/\s/g, "") || null, matricula: $("#emat").value.replace(/\s/g, "").toUpperCase() || null };
+  const patch = { entrega_fecha: f, entrega_hora: $("#eh").value, prep_dia: prepPara(f, same), cliente: $("#ec").value.trim().toUpperCase(), modelo: $("#em").value.trim(), comercial: $("#ev").value, notas: $("#notas").value.trim(), telefono: $("#et").value.replace(/\s/g, "") || null, matricula: $("#emat").value.replace(/\s/g, "").toUpperCase() || null };
+  if ($("#emo").value !== c.motor) Object.assign(patch, { motor: $("#emo").value, motor_ok: true });
   if ($("#epost")) patch.paquete_postal = $("#epost").checked;
   if (c.fin_at && f !== c.entrega_fecha) { patch.repaso_de = c.prep_dia; patch.fin_at = null; patch.fin_por = null; }
   await intento(async () => { await db.cambiarCoche(id, patch); cerrar(); toast(patch.repaso_de ? "Guardado. Saldrá como SOLO REPASAR" : "Cita guardada"); render(); });
 }
+
+// ----- Citas pendientes -----
+const sinAcentos = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+const palabras = s => sinAcentos(s).replace(/[^A-Z ]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !["DEL", "LOS", "LAS"].includes(w));
+function mismoCliente(a, b) {
+  const A = palabras(a), B = palabras(b); if (!A.length || !B.length) return false;
+  const comunes = A.filter(w => B.includes(w)).length;
+  return comunes >= Math.min(2, A.length, B.length);
+}
+function posiblesDuplicados(L) {
+  const P = [];
+  L.forEach(a => L.forEach(b => {
+    if (a.id >= b.id) return;
+    const docsDistintos = (a.doc_or && !a.doc_permiso && b.doc_permiso && !b.doc_or) || (b.doc_or && !b.doc_permiso && a.doc_permiso && !a.doc_or);
+    const mismoBast = a.chasis6 && a.chasis6 === b.chasis6;
+    if (mismoBast || (docsDistintos && mismoCliente(a.cliente, b.cliente))) P.push(a.doc_or ? [a, b] : [b, a]);
+  }));
+  return P;
+}
 async function webBandeja() {
-  const L = (await db.cochesPorCitar()).filter(c => c.tipo !== "taxi").sort((a, b) => b.id - a.id);
-  const bolas = L.concat(await db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a)));
+  const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
+  const L = L0.filter(c => c.tipo !== "taxi").sort((a, b) => b.id - a.id);
+  const bolas = [...new Map(L.concat(prox).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a))).map(c => [c.id, c])).values()];
   S.cache.band = { L };
-  return `<div class="top"><h1>Por citar</h1><div class="wk"><button class="ghost" data-a="extra">+ EXPO / DEMO / REPASO</button><button class="addb" data-a="manual">+ Entrega manual</button></div></div>
-  <label class="drop" id="drop"><b>Arrastra aquí las OR y los permisos</b><br>o pulsa para elegirlos, o pégalos con Ctrl+V. Se unen solos por bastidor.<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>
-  ${[...new Map(bolas.map(c => [c.id, c])).values()].map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
-  ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Chasis</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th></th></tr>
-  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""}"><td>${esc(c.modelo)}</td><td>${esc(c.chasis6 || "—")}</td><td><b>${esc(c.or_num || "—")}</b></td><td class="cli">${esc(c.cliente)}${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td>${c.doc_or ? '<span class="okc">✓</span>' : '<span class="koc">Falta</span>'}</td><td>${c.doc_permiso || c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula || "")}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal">${esc((c.accesorios || []).join(", ") || "—")}</td>
-  <td><div class="acts2"><button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada por citar</b>Todo lo recibido ya tiene cita</div>`}`;
+  const dups = posiblesDuplicados(L);
+  const doc = (p, t) => `<button class="ghost vdoc" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
+  return `<div class="top"><h1>Citas pendientes</h1></div>${zonaDocs()}
+  ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
+  ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
+  ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Bastidor</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>Tipo</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th></th></tr>
+  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""}"><td>${esc(c.modelo)} ${motorBadge(c)}</td><td><b>${esc(c.chasis6 || "—")}</b></td><td>${esc(c.or_num || "—")}</td><td class="cli"><b>${esc(c.cliente)}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td>${tipoTxt(c.tipo)}</td>
+  <td>${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td>${c.doc_permiso ? doc(c.doc_permiso, "permiso") + (c.matricula ? ` <small>${esc(c.matricula)}</small>` : "") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
+  <td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
+}
+function editarDatos(id) {
+  const c = S.cache.band.L.find(x => x.id === id);
+  modal(`<h2>Editar datos</h2><p>${c.or_num ? "OR " + esc(c.or_num) : "Sin OR"}${c.doc_permiso ? " · con permiso" : ""}</p>
+  <div class="two"><div style="flex:1"><label>Cliente</label><input id="dc" value="${esc(c.cliente)}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("dm", c.modelo)}</div></div>
+  <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("dmo", c.motor)}</div><div style="flex:1"><label>Tipo</label>${tipoSel("dt", c.tipo)}</div></div>
+  <div class="two"><div style="flex:1.3"><label>Bastidor</label><input id="db" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="dmat" value="${esc(c.matricula || "")}"></div></div>
+  <div class="two"><div style="flex:1"><label>Nº OR</label><input id="dor" value="${esc(c.or_num || "")}"></div><div style="flex:1"><label>Comercial</label>${comSel("dv", c.comercial)}</div></div>
+  <label>Accesorios (separados por ;)</label><input id="dac" value="${esc((c.accesorios || []).join("; "))}">
+  <div class="two"><div style="flex:1"><label>Teléfono</label><input id="dtel" value="${esc(c.telefono || "")}"></div><div style="flex:1"><label>Renting</label><input id="dr" value="${esc(c.renting || "")}" placeholder="KINTO, ARVAL…"></div></div>
+  <div class="two"><button class="btn grey" data-a="cerrar">Cancelar</button><button class="btn redf" data-a="guardarDatos" data-id="${id}">Guardar</button></div>`, true);
+}
+async function guardarDatos(id) {
+  const c = S.cache.band.L.find(x => x.id === id);
+  const p = { cliente: $("#dc").value.trim().toUpperCase(), modelo: $("#dm").value.trim(), motor: $("#dmo").value, tipo: $("#dt").value, bastidor: $("#db").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#dmat").value.replace(/\s/g, "").toUpperCase() || null, or_num: $("#dor").value.trim() || null, comercial: $("#dv").value || null, accesorios: $("#dac").value.split(";").map(x => x.trim()).filter(Boolean), telefono: $("#dtel").value.replace(/\s/g, "") || null, renting: $("#dr").value.trim().toUpperCase() || null };
+  if (p.motor !== c.motor || p.modelo !== c.modelo) p.motor_ok = true;
+  await intento(async () => { await db.cambiarCoche(id, p); cerrar(); toast("Datos guardados"); render(); });
+}
+async function unir(aId, bId) {   // a se queda (la de la OR), b se borra
+  const [a, b] = await Promise.all([db.coche(aId), db.coche(bId)]);
+  if (!confirmar(`¿Unir en un solo coche?\n\n${a.cliente} (OR ${a.or_num || "—"})\n${b.cliente} (permiso ${b.matricula || ""})`)) return;
+  await intento(async () => {
+    const p = {};
+    ["matricula", "doc_permiso", "doc_or", "bastidor", "telefono", "renting", "comercial", "notas", "entrega_fecha", "entrega_hora", "prep_dia"].forEach(k => { if (!a[k] && b[k]) p[k] = b[k]; });
+    if (b.doc_permiso) Object.assign(p, { modelo: b.modelo || a.modelo, motor: b.motor, motor_ok: true });
+    if (!(a.accesorios || []).length && (b.accesorios || []).length) p.accesorios = b.accesorios;
+    const orB = !a.or_num && b.or_num ? b.or_num : null;
+    await db.borrarCoche(bId);
+    await db.cambiarCoche(aId, orB ? { ...p, or_num: orB } : p);
+    toast("Unidos en un solo coche"); render();
+  });
 }
 function citar(id) {
   const c = S.cache.band.L.find(x => x.id === id);
   modal(`<h2>Citar ${esc(c.modelo)} · ${esc(c.cliente)}</h2><p>${c.or_num ? "OR " + esc(c.or_num) + " · " : ""}${esc(COMERCIALES[c.comercial] || "")}</p>
+  ${dudoso(c) ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>La OR no aclara si es enchufable o eléctrico. Confírmalo con el lápiz o cuando llegue el permiso.</span></div>` : ""}
   <div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("cd", F.laborableSiguiente(F.laborableSiguiente(F.hoy())))}</div><div style="flex:1"><label>Hora</label>${horaSel("ch", "10:00")}</div></div>${mismoDia}
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="notas" value="${esc(c.notas || "")}" placeholder="HACER 1º, SIN PUBLI…">
   <div class="note" id="cp" style="margin-bottom:10px"></div>${btns("Citar", "guardarCitar")}`);
@@ -341,28 +446,18 @@ async function guardarCitar() {
   await intento(async () => { await db.cambiarCoche(S._cid, { entrega_fecha: f, entrega_hora: $("#ch").value, prep_dia: prepPara(f, same), notas: $("#notas").value.trim() }); cerrar(); S.pday = f; toast(`Citado el ${F.corta(f)}`); render(); });
 }
 function entregaManual() {
-  modal(`<h2>Entrega manual</h2><p>Sin OR ni matrícula todavía. Cuando lleguen, se unen solas por el bastidor.</p>
+  modal(`<h2>Cita manual</h2><p>Sin OR ni matrícula todavía. Cuando lleguen, se unen solas por el bastidor o por el nombre.</p>
   <label>Cliente (apellidos y nombre)</label><input id="mc"><div class="two"><div style="flex:1"><label>Modelo</label>${modeloIn("mm")}</div><div style="flex:1"><label>Bastidor (si lo sabes)</label><input id="mb"></div></div>
+  <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("mmo", "normal")}</div><div style="flex:1"><label>Comercial</label>${comSel("mv")}</div></div>
   <div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("md", F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborableSiguiente(F.hoy()))}</div><div style="flex:1"><label>Hora</label>${horaSel("mh", "12:30")}</div></div>${mismoDia}
-  <label>Comercial</label>${comSel("mv")}<label>Teléfono</label><input id="mt"><label>Observaciones</label><input id="notas">
+  <label>Teléfono</label><input id="mt"><label>Observaciones</label><input id="notas">
   <div class="note" id="mp" style="margin-bottom:10px"></div>${btns("Añadir", "guardarManual")}`, true);
   avisoPrep("md", "mp");
 }
 async function guardarManual() {
   const f = $("#md").value, same = $("#same").checked;
-  const o = { tipo: "entrega", manual: true, cliente: $("#mc").value.trim().toUpperCase() || "SIN NOMBRE", modelo: $("#mm").value.trim(), bastidor: $("#mb").value.trim().toUpperCase() || null, entrega_fecha: f, entrega_hora: $("#mh").value, prep_dia: prepPara(f, same), comercial: $("#mv").value || null, telefono: $("#mt").value.replace(/\s/g, "") || null, notas: $("#notas").value.trim() || null };
-  await intento(async () => { await db.crearCoche(o); cerrar(); S.pday = f; S.wview = "plan"; toast("Entrega añadida"); render(); });
-}
-function extra() {
-  modal(`<h2>Preparación sin entrega</h2><p>EXPO, DEMO o repaso. No ocupa hueco en el planning.</p>
-  <label>Motivo</label><select id="xt"><option value="expo">EXPO</option><option value="demo">DEMO</option><option value="repaso">REPASO</option></select>
-  <div class="two"><div style="flex:1"><label>Modelo</label>${modeloIn("xm")}</div><div style="flex:1"><label>Bastidor</label><input id="xb"></div></div>
-  <label>Día de preparación</label>${diaSel("xd", F.laborableSiguiente(F.hoy()))}<label>Observaciones</label><input id="notas">${btns("Añadir", "guardarExtra")}`);
-}
-async function guardarExtra() {
-  const t = $("#xt").value;
-  const o = { tipo: t === "repaso" ? "entrega" : t, cliente: t === "expo" ? "Exposición" : t === "demo" ? "Demo" : "Repaso", modelo: $("#xm").value.trim(), bastidor: $("#xb").value.trim().toUpperCase() || null, prep_dia: $("#xd").value, notas: $("#notas").value.trim() || null, comercial: "VARU", repaso_de: t === "repaso" ? F.hoy() : null };
-  await intento(async () => { await db.crearCoche(o); cerrar(); toast("Añadido a la preparación"); render(); });
+  const o = { tipo: "entrega", manual: true, cliente: $("#mc").value.trim().toUpperCase() || "SIN NOMBRE", modelo: $("#mm").value.trim(), motor: $("#mmo").value, motor_ok: $("#mmo").value !== "normal", bastidor: $("#mb").value.replace(/\s/g, "").toUpperCase() || null, entrega_fecha: f, entrega_hora: $("#mh").value, prep_dia: prepPara(f, same), comercial: $("#mv").value || null, telefono: $("#mt").value.replace(/\s/g, "") || null, notas: $("#notas").value.trim() || null };
+  await intento(async () => { await db.crearCoche(o); cerrar(); S.pday = f; S.wview = "plan"; toast("Cita añadida"); render(); });
 }
 
 // ----- Arrastrar documentos -----
@@ -370,60 +465,96 @@ async function guardarExtra() {
 function porFileReader(f) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsArrayBuffer(f); }); }
 function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arrayBuffer().then(ok, ko), ko) : ko(new Error("sin entrada"))); }
 const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
-const leerYa = (fs, ents = []) => fs.map((f, i) => { console.log("archivo", f.name, f.size, f.type, f.lastModified); const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
+const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
 async function procesarArchivos(lista) {
-  // lista: [{name, lectura: Promise<ArrayBuffer>}] — la lectura ya se empezó en el mismo instante de soltar
   const files = [];
   for (const f of lista) {
     try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
-    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name} · ${f.tam} bytes · ${f.tipo || "sin tipo"})`); }
+    catch (e) { console.error(e); toast(`No se pudo abrir ${f.name} (${e.name}). Guárdalo en el Escritorio y arrástralo desde allí.`); }
   }
   for (const f of files) {
     toast("Leyendo " + f.name + "…");
     const r = await intento(() => leerPDF(f, toast), "No se pudo leer " + f.name);
     if (!r) continue;
-    const txt = r.paginas.join("\n"), tipo = tipoDocumento(txt);
-    if (tipo === "otro") { toast(f.name + ": no parece una OR ni un permiso"); continue; }
+    const txt = r.paginas.join("\n");
+    let tipo = tipoDocumento(txt);
+    if (tipo === "otro") tipo = await preguntarTipo(f.name);
+    if (!tipo) continue;
     const datos = tipo === "or" ? leerOR(r.paginas) : leerPermiso(txt);
+    if (!datos.bastidor) datos.bastidor = buscarBastidor(f.name.replace(/[_\-.]/g, " "));
     await new Promise(res => revisar(tipo, datos, r, res));
   }
   render();
 }
+function preguntarTipo(nombre) {
+  return new Promise(res => {
+    modal(`<h2>¿Qué documento es?</h2><p>No he reconocido <b>${esc(nombre)}</b>. Si es una OR o un permiso, dímelo y lo leo igual.</p>
+    <div class="two"><button class="btn grey" id="tq0">Descartar</button><button class="btn redf" id="tq1">Es una OR</button><button class="btn redf" id="tq2">Es un permiso</button></div>`);
+    $("#tq0").onclick = () => { cerrar(); res(null); }; $("#tq1").onclick = () => res("or"); $("#tq2").onclick = () => res("permiso");
+  });
+}
+async function candidatos(tipo, d) {
+  const M = new Map(), add = xs => (xs || []).forEach(x => M.set(x.id, x));
+  const largo = palabras(d.cliente).sort((a, b) => b.length - a.length)[0];
+  const [porOR, porBast, porNom] = await Promise.all([
+    tipo === "or" && d.or_num ? db.cochePorOR(d.or_num) : [],
+    d.bastidor ? db.cochePorChasis(d.bastidor.slice(-6)) : [],
+    largo ? db.buscarNombre(largo) : []
+  ]);
+  add(porOR); add(porBast); add(porNom.filter(c => mismoCliente(c.cliente, d.cliente) && !c.fin_at));
+  const L = [...M.values()];
+  const nota = c => (porOR.some(x => x.id === c.id) ? 3 : 0) + (porBast.some(x => x.id === c.id) ? 2 : 0) + (tipo === "or" ? !c.doc_or : !c.doc_permiso);
+  return L.sort((a, b) => nota(b) - nota(a));
+}
+const etiquetaMotor = (modelo, motor) => `${modelo || "?"} · ${{ normal: "gasolina/híbrido", enchufable: "enchufable", electrico: "eléctrico" }[motor] || motor}`;
 async function revisar(tipo, d, r, fin) {
-  const c6 = (d.bastidor || "").slice(-6);
-  let existente = null;
-  if (tipo === "or" && d.or_num) existente = (await db.cochePorOR(d.or_num))[0] || null;
-  if (!existente && c6.length === 6) existente = (await db.cochePorChasis(c6))[0] || null;
-  const dup = tipo === "or" && existente && existente.doc_or && existente.or_num === d.or_num;
-  const corto = d.bastidor && d.bastidor.length !== 17;
-  modal(`<h2>${tipo === "or" ? "Orden de reparación" : "Permiso de circulación"}</h2>
-  <p>${existente ? `Se une a: <b>${esc(existente.modelo)} · ${esc(existente.cliente)}</b>${existente.entrega_fecha ? " (citado " + cuando(existente) + ")" : ""}` : "Coche nuevo: quedará en Por citar"}${r.ocr ? " · leída desde imagen, revisa los datos" : ""}</p>
-  ${dup ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>Esta OR ya estaba subida. Si guardas, se sustituye.</span></div>` : ""}
-  ${corto ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>El bastidor tiene ${d.bastidor.length} caracteres (deberían ser 17). Revísalo.</span></div>` : ""}
-  <div class="two"><div style="flex:1"><label>Cliente</label><input id="rc" value="${esc(d.cliente || existente?.cliente || "")}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("rm", d.modelo || existente?.modelo)}</div></div>
-  <div class="two"><div style="flex:1.3"><label>Bastidor</label><input id="rb" value="${esc(d.bastidor || existente?.bastidor || "")}"></div><div style="flex:1"><label>${tipo === "or" ? "Nº OR" : "Matrícula"}</label><input id="rx" value="${esc(tipo === "or" ? d.or_num : d.matricula)}"></div></div>
-  ${tipo === "or" ? `<div class="two"><div style="flex:1"><label>Comercial</label>${comSel("rv", d.comercial)}</div><div style="flex:1"><label>Tipo</label><select id="rt">${["entrega", "renting", "taxi", "expo", "demo", "sustitutivo"].map(t => `<option ${t === d.tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div></div>
-  <label>Accesorios (separados por ;)</label><input id="ra" value="${esc((d.accesorios || []).join("; "))}">
-  <div class="two"><label class="chkl"><input type="checkbox" id="rmc" ${d.marcacar ? "checked" : ""}> Marcacar</label><div style="flex:1"><label>Teléfono</label><input id="rtel" value="${esc(d.telefono || "")}"></div></div>` : ""}
-  <div class="two"><div style="flex:1"><label>Motor</label><select id="rmo">${[["normal", "Gasolina / híbrido"], ["enchufable", "Enchufable"], ["electrico", "Eléctrico"]].map(([k, v]) => `<option value="${k}" ${k === d.motor ? "selected" : ""}>${v}</option>`).join("")}</select></div><div style="flex:1"><label>Renting</label><input id="rr" value="${esc(d.renting || existente?.renting || "")}" placeholder="KINTO, ARVAL…"></div></div>
-  <div class="two"><button class="btn grey" id="rno">Descartar</button><button class="btn redf" id="rsi">Guardar</button></div>`, true);
-  $("#rno").onclick = () => { cerrar(); fin(); };
-  $("#rsi").onclick = async () => {
-    const o = { cliente: $("#rc").value.trim(), modelo: $("#rm").value.trim(), bastidor: $("#rb").value.trim().toUpperCase() || null, motor: $("#rmo").value, renting: $("#rr").value.trim().toUpperCase() || null };
-    if (tipo === "or") Object.assign(o, { or_num: $("#rx").value.trim() || null, comercial: $("#rv").value || null, tipo: $("#rt").value, accesorios: $("#ra").value.split(";").map(x => x.trim()).filter(Boolean), marcacar: $("#rmc").checked, telefono: $("#rtel").value.replace(/\s/g, "") || existente?.telefono || null, manual: false });
-    else o.matricula = $("#rx").value.replace(/\s/g, "").toUpperCase() || null;
-    if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
-    if (existente && existente.motor !== "normal" && o.motor === "normal") o.motor = existente.motor;
-    await intento(async () => {
-      const c = existente ? await db.cambiarCoche(existente.id, o) : await db.crearCoche(o);
-      const blob = tipo === "or" ? await soloPagina(r.buffer, r.ocr ? 0 : d.pagina) : new Blob([r.buffer], { type: "application/pdf" });
-      const path = `coche_${c.id}/${tipo === "or" ? "or" : "permiso"}.pdf`;
-      await db.subirDoc(path, blob);
-      await db.cambiarCoche(c.id, tipo === "or" ? { doc_or: path } : { doc_permiso: path });
-      toast("Guardado");
-    }, "No se pudo guardar");
-    cerrar(); fin();
+  const C = await candidatos(tipo, d);
+  let ex = C[0] || null;
+  const pinta = () => {
+    const avisos = [];
+    const oficial = tipo === "permiso" ? d : ex && ex.doc_permiso ? ex : null;   // el permiso manda en modelo y motor
+    const otro = tipo === "permiso" ? ex : d;
+    if (tipo === "or" && ex && ex.doc_or && ex.or_num === d.or_num) avisos.push("Esta OR ya estaba subida. Si guardas, se sustituye.");
+    if (!d.bastidor) avisos.push("No se ha podido leer el bastidor. Escríbelo abajo (mira el documento).");
+    else if (d.bastidor.length !== 17) avisos.push(`El bastidor tiene ${d.bastidor.length} caracteres (deberían ser 17). Revísalo.`);
+    if (ex && ex.bastidor && d.bastidor && ex.bastidor !== d.bastidor) avisos.push(`El bastidor no coincide: este documento dice ${d.bastidor} y el coche guardado ${ex.bastidor}. ¿Seguro que es el mismo coche?`);
+    if (oficial && otro && otro.modelo && (otro.modelo !== oficial.modelo || otro.motor !== oficial.motor)) avisos.push(`Discrepancia: la OR dice «${etiquetaMotor(tipo === "or" ? d.modelo : ex.modelo, tipo === "or" ? d.motor : ex.motor)}» y el permiso «${etiquetaMotor(oficial.modelo, oficial.motor)}». Se guarda lo del permiso.`);
+    if (tipo === "or" && !oficial && !d.motorSeguro && DUDOSOS.includes(d.modelo)) avisos.push(`La OR solo dice «${esc(d.modelo)}» sin aclarar si es enchufable o eléctrico${d.modelo === "C-HR" ? " (puede ser C-HR+)" : ""}. Elígelo abajo si lo sabes; si no, quedará marcado para confirmar con el permiso.`);
+    const modelo = oficial ? oficial.modelo : d.modelo || ex?.modelo, motor = oficial ? oficial.motor : d.motor;
+    modal(`<h2>${tipo === "or" ? "Orden de reparación" : "Permiso de circulación"}</h2>
+    ${r.ocr ? `<p>Leída desde imagen: revisa los datos.</p>` : ""}
+    <label>Se une a</label><select id="rj"><option value="">Coche nuevo (queda en Citas pendientes)</option>${C.map(c => `<option value="${c.id}" ${ex && c.id === ex.id ? "selected" : ""}>${esc(c.cliente)} · ${esc(c.modelo || "")}${c.or_num ? " · OR " + esc(c.or_num) : ""}${c.entrega_fecha ? " · citado " + F.corta(c.entrega_fecha) : ""}${c.doc_permiso ? " · tiene permiso" : ""}</option>`).join("")}</select>
+    ${avisos.map(a => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>${a}</span></div>`).join("")}
+    <div class="two"><div style="flex:1"><label>Cliente</label><input id="rc" value="${esc(d.cliente || ex?.cliente || "")}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("rm", modelo)}</div></div>
+    <div class="two"><div style="flex:1.3"><label>Bastidor</label><input id="rb" value="${esc(d.bastidor || ex?.bastidor || "")}"></div><div style="flex:1"><label>${tipo === "or" ? "Nº OR" : "Matrícula"}</label><input id="rx" value="${esc(tipo === "or" ? d.or_num : d.matricula)}"></div></div>
+    <div class="two"><div style="flex:1"><label>Motor</label>${motorSel("rmo", motor)}</div><div style="flex:1"><label>Renting</label><input id="rr" value="${esc(d.renting || ex?.renting || "")}" placeholder="KINTO, ARVAL…"></div></div>
+    ${tipo === "or" ? `<div class="two"><div style="flex:1"><label>Comercial</label>${comSel("rv", d.comercial)}</div><div style="flex:1"><label>Tipo</label>${tipoSel("rt", d.tipo)}</div></div>
+    <label>Accesorios (separados por ;)</label><input id="ra" value="${esc((d.accesorios || []).join("; "))}">
+    <div class="two"><div style="flex:1"><label>Teléfono</label><input id="rtel" value="${esc(d.telefono || "")}"></div><div style="flex:1"><label>Marcacar</label><div class="ro">${d.marcacar ? "Sí, lo pide la OR" : "No lo pide la OR"}</div></div></div>` : ""}
+    <div class="two"><button class="btn grey" id="rver">Ver documento</button><button class="btn grey" id="rno">Descartar</button><button class="btn redf" id="rsi">Guardar</button></div>`, true);
+    $("#rj").onchange = () => { ex = C.find(c => c.id === +$("#rj").value) || null; pinta(); };
+    $("#rver").onclick = () => { const w = window.open(URL.createObjectURL(new Blob([r.buffer], { type: "application/pdf" })), "_blank"); if (!w) toast("Permite las ventanas emergentes para ver el documento"); };
+    $("#rno").onclick = () => { cerrar(); fin(); };
+    $("#rsi").onclick = async () => {
+      const motorElegido = $("#rmo").value;
+      const o = { cliente: $("#rc").value.trim().toUpperCase(), modelo: $("#rm").value.trim(), bastidor: $("#rb").value.replace(/\s/g, "").toUpperCase() || null, motor: motorElegido, renting: $("#rr").value.trim().toUpperCase() || null };
+      o.motor_ok = !!(tipo === "permiso" || oficial || d.motorSeguro || motorElegido !== d.motor || !DUDOSOS.includes(o.modelo));
+      if (tipo === "or") Object.assign(o, { or_num: $("#rx").value.trim() || null, comercial: $("#rv").value || null, tipo: $("#rt").value, accesorios: $("#ra").value.split(";").map(x => x.trim()).filter(Boolean), marcacar: !!d.marcacar, telefono: $("#rtel").value.replace(/\s/g, "") || ex?.telefono || null, manual: false });
+      else o.matricula = $("#rx").value.replace(/\s/g, "").toUpperCase() || null;
+      if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
+      if (tipo === "or" && ex && ex.cliente && ex.doc_permiso) o.cliente = o.cliente || ex.cliente;
+      await intento(async () => {
+        const c = ex ? await db.cambiarCoche(ex.id, o) : await db.crearCoche(o);
+        const blob = tipo === "or" ? await soloPagina(r.buffer, r.ocr ? 0 : d.pagina) : new Blob([r.buffer], { type: "application/pdf" });
+        const path = `coche_${c.id}/${tipo === "or" ? "or" : "permiso"}.pdf`;
+        await db.subirDoc(path, blob);
+        await db.cambiarCoche(c.id, tipo === "or" ? { doc_or: path } : { doc_permiso: path });
+        toast(ex ? "Guardado y unido al coche" : "Guardado en Citas pendientes");
+      }, "No se pudo guardar");
+      cerrar(); fin();
+    };
   };
+  pinta();
 }
 
 // ----- En vivo -----
@@ -436,7 +567,7 @@ async function webVivo() {
     if (c.fin_at) al.push(`<div class="item ok"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> terminado<div class="line">${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div></div>`);
     if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo") al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
   });
-  return `<div class="top"><h1>En vivo · ${F.corta(F.hoy())}</h1></div>
+  return `<div class="top"><h1>${liveDot()}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>
   <div class="grid2"><div><div class="sec">Avisos</div>${al.join("") || '<div class="note">Sin avisos</div>'}</div><div><div class="sec">Coches de hoy · ${L.length}</div>${L.map(c => tarjeta(c, T, PD)).join("")}</div></div>`;
 }
@@ -588,10 +719,12 @@ const A = {
   guardarNota: async () => { const t = $("#nt").value.trim(); if (t) await intento(() => db.notaPendiente(S._pid, t)); cerrar(); render(); },
   wv: e => { cerrar(); S.mode = "w"; S.wview = e.dataset.k; render(); scrollTo(0, 0); },
   pv: e => { S.pview = e.dataset.v; render(); }, irdia: e => { S.pday = e.dataset.d; S.pview = "dia"; render(); },
-  dmove: e => { const n = +e.dataset.n; if (Math.abs(n) === 7) S.pday = F.sumar(S.pday, n); else { let d = S.pday; do { d = F.sumar(d, n); } while (!F.laborable(d)); S.pday = d; } render(); },
+  dmove: e => { const n = +e.dataset.n; if (Math.abs(n) === 7) S.pday = F.sumar(S.pday, n); else { let d = S.pday; do { d = F.sumar(d, n); } while (F.finde(d)); S.pday = d; } render(); },
   editar: e => editarCita(+e.dataset.id), guardarCita: e => guardarCita(+e.dataset.id),
   borrarCoche: async e => { if (!confirmar("¿Quitar este coche? Se borrarán sus datos y tareas.")) return; await intento(() => db.borrarCoche(+e.dataset.id)); cerrar(); render(); },
-  manual: entregaManual, guardarManual, extra, guardarExtra, citar: e => citar(+e.dataset.id), guardarCitar,
+  manual: entregaManual, guardarManual, citar: e => citar(+e.dataset.id), guardarCitar,
+  editarDatos: e => editarDatos(+e.dataset.id), guardarDatos: e => guardarDatos(+e.dataset.id), unir: e => unir(+e.dataset.id, +e.dataset.b),
+  instalar: async () => { if (!S._instalar) return; S._instalar.prompt(); await S._instalar.userChoice; S._instalar = null; render(); },
   bola: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: e.dataset.v === "1" })); render(); },
   wa: e => abrirWA(+e.dataset.id, e.dataset.t), copiarImg: e => copiarImg(e.dataset.m),
   guardarTel: async () => { const v = $("#nt").value.replace(/\s/g, ""); if (!movil(v)) return toast("Debe ser un móvil (6 o 7)"); await intento(() => db.cambiarCoche(S._wid, { telefono: v })); cerrar(); await render(); },
@@ -619,13 +752,14 @@ document.addEventListener("change", e => {
   }
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "dpick" && el.value) { S.pday = el.value; render(); }
+  if (el.id === "festSel") marcarFestivo(el.value);
   if (el.id === "hpick" && el.value) { S.hday = el.value; render(); }
   if (el.classList.contains("ajimg") && el.files[0]) subirInfografia(el.dataset.m, el.files[0]);
 });
 A.guardarSeg = async () => { const v = $("#so").value.trim(); if (v) await intento(() => db.ponerSeguro(S._sid, v.toUpperCase())); cerrar(); render(); };
 // Pegar con Ctrl+V adjuntos copiados (Outlook: clic derecho en el adjunto → Copiar)
 document.addEventListener("paste", e => {
-  if (S.wview !== "band" || S.mode !== "w" || $("#modal").classList.contains("on")) return;
+  if (!["band", "plan"].includes(S.wview) || S.mode !== "w" || $("#modal").classList.contains("on")) return;
   const fs = [...(e.clipboardData?.files || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
   if (!fs.length) return toast("No he recibido ningún PDF al pegar");
   e.preventDefault(); procesarArchivos(leerYa(fs));
@@ -645,4 +779,7 @@ document.addEventListener("drop", e => {
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") cerrar(); });
 
+window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); S._instalar = e; const b = $(".instalar"); if (b) b.hidden = false; });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+setInterval(() => { const b = document.querySelector('.side [data-k="vivo"]'); if (b) b.innerHTML = liveDot() + "En vivo"; }, 60000);
 arrancar().catch(e => { console.error(e); S.mode = "login"; render(); });

@@ -44,6 +44,8 @@ export async function cochesTerminadosDesde(desde) {
 }
 export async function cochePorChasis(chasis6) { return ok(await sb.from("coches").select("*").eq("chasis6", chasis6)); }
 export async function cochePorOR(or) { return ok(await sb.from("coches").select("*").eq("or_num", or)); }
+export async function cochesIds(ids) { if (!ids.length) return []; return ok(await sb.from("coches").select("*").in("id", ids)); }
+export async function buscarNombre(palabra) { return ok(await sb.from("coches").select("*").ilike("cliente", `%${palabra}%`).limit(30)); }
 export async function coche(id) { return ok(await sb.from("coches").select("*").eq("id", id).maybeSingle()); }
 export async function buscar(q) {
   const t = `%${q}%`;
