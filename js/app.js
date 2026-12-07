@@ -117,6 +117,7 @@ function renderLogin() {
   <div class="zona"><div class="cochefondo"></div>
   <div class="grupo3"><div class="tit3">Lavadero y preparación</div><div class="who3">${lav.map(([u, i]) => persona(u, i)).join("")}</div></div>
   <div class="grupo3"><div class="tit3">Oficina</div><div class="who3">${ofi.map(([u, i]) => persona(u, i)).join("")}</div></div>
+  <div class="cochem"></div>
   <button class="instalar" data-a="instalar" ${S._instalar ? "" : "hidden"}>Instalar en este móvil</button>
   ${ios ? `<p class="ayuda">En iPhone: <b>Compartir</b> → <b>Añadir a pantalla de inicio</b></p>` : ""}
   <div class="seguro3">${ICO_VIRUS}<div><b>Libre de virus · conexión segura</b><span>No se descarga ni se instala ningún archivo</span></div></div>
@@ -308,10 +309,10 @@ function festSel(d) {
 }
 async function webPlan() {
   const edit = esAdmin(), seg = S.perfil.rol === "seguros";
-  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
+  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost bloqb" data-a="bloquear">Bloquear horas</button><button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
   const movil = innerWidth < 760;
   const headM = `<div class="mhead"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>
-    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
+    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
   const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
   if (S.pview === "sem" && movil) {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
@@ -340,8 +341,9 @@ async function webPlan() {
     if (fe === (pm ? "tarde" : "mañana")) return cab + `<tr class="festrow"><td colspan="11">FESTIVO${rs.length ? " · ojo, hay citas a esta hora" : ""}</td></tr>` + rs.map(c => fila(c, "festrow2")).join("");
     const hs = [...new Set([...SLOTS[t], ...rs.map(c => c.entrega_hora)])].sort((a, b) => HORAS.indexOf(a) - HORAS.indexOf(b)); let z = 0;
     return cab + hs.map(h => { const xs = rs.filter(c => c.entrega_hora === h);
-      if (!xs.length) return `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td>${h}h</td><td colspan="10">Libre</td></tr>`;
-      return xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
+      const bl = bloqueoEn(S.pday, h);
+      if (!xs.length) return bl ? `<tr class="bloq"><td>${h}h</td><td colspan="10">BLOQUEADO · ${esc(bl.motivo)} (${bl.desde}–${bl.hasta})${edit ? ` <button class="ghost" data-a="quitarBloqueo" data-f="${S.pday}" data-i="${bloqueosDe(S.pday).indexOf(bl)}">Quitar</button>` : ""}</td></tr>` : `<tr class="free ${pm ? "pm" : "am"}${z++ % 2 ? "2" : "1"}"><td>${h}h</td><td colspan="10">Libre</td></tr>`;
+      return (bl ? `<tr class="bloq"><td colspan="11">Ojo: hora bloqueada (${esc(bl.motivo)}) y hay cita</td></tr>` : "") + xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
   const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th>Documentos</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
   const expoHTML = EX.map(c => { const [e, cls] = estado(c, T, PDa); return `<div class="expofila"><b>REPASAR EXPOSICIÓN</b><span>${TAREAS_EXPO.join(" · ")}</span><span class="badge ${cls}">${e}${c.fin_at ? " · " + esc(P(c.fin_por).iniciales) + " " + F.horaDe(c.fin_at) : ""}</span>${edit ? `<button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button>` : ""}</div>`; }).join("");
   if (innerWidth < 760) {   // móvil: fichas pequeñas
@@ -349,8 +351,8 @@ async function webPlan() {
       <div class="fmc">${esc(c.cliente)}</div>
       <div class="fm2"><span>Bastidor <b>${esc(c.chasis6 || "—")}</b></span><span>Matrícula <b>${esc(c.matricula || "—")}</b></span><span>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</span></div>
       <div class="fm3">${botonDoc(c.doc_or, "Ver OR")}${botonDoc(c.doc_permiso, "Ver permiso")}</div></div>`;
-    const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h));
-      return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
+    const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h) && !bloqueoEn(S.pday, h)); const bls = bloqueosDe(S.pday).filter(b => pm ? b.hasta > "14" : b.desde < "14");
+      return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${bls.map(b => `<div class="fmb">BLOQUEADO ${b.desde}–${b.hasta} · ${esc(b.motivo)}</div>`).join("")}${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
     const cuerpoM = fe === "finde" ? `<div class="empty"><b>Fin de semana</b></div>` : fe === "completo" && !L.length ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>` : grupo("MAÑANA", false) + grupo("TARDE", true);
     return headM + dnavM(`<b>${S.pday === F.hoy() ? "Hoy · " : ""}${F.diaSemana(S.pday)}</b><span>${F.corta(S.pday)}${fe && fe !== "finde" ? " · FESTIVO" : ""}</span>`, 1) + expoHTML + cuerpoM;
   }
@@ -367,6 +369,23 @@ async function marcarFestivo(v) {
   if (v === "laborable" && !oficial) delete m[S.pday]; else if (v === "completo" && oficial) delete m[S.pday]; else m[S.pday] = v;
   await intento(async () => { await db.guardarAjuste("festivos", m); S.ajustes.festivos = m; F.ponerFestivos(m); toast(v === "laborable" ? "Día laborable" : "Marcado FESTIVO" + (v === "completo" ? "" : " por la " + v)); render(); });
 }
+// ----- Horas bloqueadas (médico, reunión…) -----
+const HORAS_B = ["08:00", "08:30", ...HORAS.filter(h => h < "13"), "13:00", "13:30", "14:00", "15:00", "16:00", ...HORAS.filter(h => h > "14"), "18:30", "19:00"].filter((h, i, a) => a.indexOf(h) === i).sort();
+const bloqueosDe = d => ((S.ajustes.bloqueos || {})[d] || []);
+const bloqueoEn = (d, h) => h && bloqueosDe(d).find(b => h >= b.desde && h < b.hasta);
+function bloquear() {
+  const d0 = F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborableSiguiente(F.hoy());
+  const opts = (id, v) => `<select id="${id}">${HORAS_B.map(h => `<option ${h === v ? "selected" : ""}>${h}</option>`).join("")}</select>`;
+  modal(`<h2>Bloquear horas</h2><p>Para que no se cite en ese tramo (médico, reunión…). Se ve en el planning en gris.</p>
+  <label>Día</label>${diaSel("bd", d0)}
+  <div class="two" style="margin:6px 0"><button class="ghost" data-a="bRapido" data-d="09:00" data-h="13:00">Toda la mañana</button><button class="ghost" data-a="bRapido" data-d="16:30" data-h="19:00">Toda la tarde</button><button class="ghost" data-a="bRapido" data-d="08:00" data-h="19:00">Todo el día</button></div>
+  <div class="two"><div style="flex:1"><label>Desde</label>${opts("bdes", "09:00")}</div><div style="flex:1"><label>Hasta</label>${opts("bhas", "11:00")}</div></div>
+  <label>Motivo</label><input id="bmot" placeholder="Médico, reunión, formación…">
+  <div id="blis"></div>${btns("Bloquear", "guardarBloqueo")}`);
+  const lista = () => { const L = bloqueosDe($("#bd").value); $("#blis").innerHTML = L.length ? `<div class="sec" style="margin-top:10px">Ya bloqueado ese día</div>${L.map((b, i) => `<div class="bloqli"><span><b>${b.desde}–${b.hasta}</b> ${esc(b.motivo || "")}</span><button class="ghost" data-a="quitarBloqueo" data-f="${$("#bd").value}" data-i="${i}">Quitar</button></div>`).join("")}` : ""; };
+  $("#bd").onchange = lista; lista();
+}
+async function guardarBloqueos(m) { await db.guardarAjuste("bloqueos", m); S.ajustes.bloqueos = m; }
 const diaSel = (id, val) => `<select id="${id}">${[...new Set([val, ...F.siguientesLaborables(F.hoy(), 40)])].filter(Boolean).sort().map(d => `<option value="${d}" ${d === val ? "selected" : ""}>${F.diaSemana(d)} ${F.corta(d)}${F.festivo(d) ? " · FESTIVO " + F.festivo(d).toUpperCase() : ""}</option>`).join("")}</select>`;
 const horaSel = (id, val) => `<select id="${id}"><optgroup label="Mañana">${SLOTS.MAÑANA.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Tarde">${SLOTS.TARDE.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Otras">${HORAS.filter(h => !SLOTS.MAÑANA.includes(h) && !SLOTS.TARDE.includes(h)).map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup></select>`;
 const comSel = (id, val) => `<select id="${id}"><option value="">—</option>${Object.entries(COMERCIALES).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
@@ -376,7 +395,10 @@ const tipoSel = (id, v) => `<select id="${id}">${TIPOS.map(([k, t]) => `<option 
 const mismoDia = `<label class="chkl"><input type="checkbox" id="same"> Preparar el mismo día de la entrega (añade HACER 1º)</label>`;
 const prepPara = (fecha, same) => same ? fecha : F.laborableAnterior(fecha);
 function avisoPrep(fid, oid) {
-  const f = () => { const v = $("#" + fid).value, sm = $("#same")?.checked; $("#" + oid).innerHTML = `Se prepara el <b>${F.diaSemana(prepPara(v, sm))} ${F.corta(prepPara(v, sm))}</b>`; };
+  const hid = fid.replace(/d$/, "h");
+  const f = () => { const v = $("#" + fid).value, sm = $("#same")?.checked, bl = bloqueoEn(v, $("#" + hid)?.value);
+    $("#" + oid).innerHTML = `Se prepara el <b>${F.diaSemana(prepPara(v, sm))} ${F.corta(prepPara(v, sm))}</b>` + (bl ? `<div class="bloqaviso">Esa hora está bloqueada: <b>${esc(bl.motivo)}</b> (${bl.desde}–${bl.hasta})</div>` : ""); };
+  if ($("#" + hid)) $("#" + hid).addEventListener("change", f);
   $("#" + fid).onchange = f; if ($("#same")) $("#same").onchange = () => { const o = $("#notas"); if (o) { const v = o.value.replace(/HACER 1º,?\s*/, ""); o.value = $("#same").checked ? "HACER 1º" + (v ? ", " + v : "") : v; } f(); }; f();
 }
 async function editarCita(id) {
@@ -841,6 +863,20 @@ const A = {
   taxiToma: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { taxi_toma: F.hoy() })); toast("Toma marcada como pedida"); render(); },
   taxiFin: async e => { if (!confirmar("¿Marcar este taxi como entregado? Desaparece de la lista.")) return; await intento(() => db.cambiarCoche(+e.dataset.id, { entregado: true })); render(); },
   guardarAj: guardarAjustes,
+  bloquear, bRapido: e => { $("#bdes").value = e.dataset.d; $("#bhas").value = e.dataset.h; },
+  guardarBloqueo: async () => {
+    const f = $("#bd").value, desde = $("#bdes").value, hasta = $("#bhas").value, motivo = $("#bmot").value.trim() || "Bloqueado";
+    if (hasta <= desde) return toast("La hora final debe ser posterior");
+    const m = JSON.parse(JSON.stringify(S.ajustes.bloqueos || {}));
+    Object.keys(m).forEach(k => { if (k < F.sumar(F.hoy(), -7)) delete m[k]; });   // limpia los antiguos
+    (m[f] = m[f] || []).push({ desde, hasta, motivo }); m[f].sort((a, b) => a.desde.localeCompare(b.desde));
+    await intento(async () => { await guardarBloqueos(m); cerrar(); S.pday = f; toast(`Bloqueado ${desde}–${hasta}`); render(); });
+  },
+  quitarBloqueo: async e => {
+    const m = JSON.parse(JSON.stringify(S.ajustes.bloqueos || {})), f = e.dataset.f;
+    (m[f] || []).splice(+e.dataset.i, 1); if (m[f] && !m[f].length) delete m[f];
+    await intento(async () => { await guardarBloqueos(m); toast("Desbloqueado"); if ($("#modal").classList.contains("on") && $("#bd")) { cerrar(); bloquear(); } else render(); });
+  },
   repExpo: async () => {
     const dia = F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
     await intento(async () => {
