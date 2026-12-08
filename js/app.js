@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor, trabajadorOCR, pdfLib } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -808,8 +808,8 @@ function taxiYo(id) {
 }
 
 // ----- Homologaciones de bola de remolque -----
-// Flujo: guía rápida (la da Antonio) → permiso + ficha técnica → PC FT.pdf → certificado de taller → solicitud → conformidad → imprimir todo
-const DOCS_HOMO = [["guia", "Guía rápida"], ["ft", "Ficha técnica"], ["cert", "Cert. taller"], ["conf", "Cert. conformidad"]];
+// Flujo: permiso + ficha técnica → PC FT.pdf → certificado de taller → solicitud → conformidad → imprimir todo
+const DOCS_HOMO = [["ft", "Ficha técnica"], ["cert", "Cert. taller"], ["conf", "Cert. conformidad"]];
 const homo = id => (S.ajustes.homolog || {})[id] || {};
 async function guardarHomo(id, cambio) {
   const m = JSON.parse(JSON.stringify(S.ajustes.homolog || {})); m[id] = { ...(m[id] || {}), ...cambio };
@@ -827,7 +827,11 @@ async function aPDF(file) {                                   // PDF tal cual; f
 async function bytesDoc(path) { return new Uint8Array(await (await fetch(await db.urlDoc(path))).arrayBuffer()); }
 async function unirPDFs(lista) {
   const { PDFDocument } = await pdfLib(), out = await PDFDocument.create();
-  for (const b of lista) { const d = await PDFDocument.load(b, { ignoreEncryption: true }); (await out.copyPages(d, d.getPageIndices())).forEach(p => out.addPage(p)); }
+  for (const b of lista) {                                     // sin páginas en blanco
+    const d = await PDFDocument.load(b, { ignoreEncryption: true }), blancas = await paginasEnBlanco(b).catch(() => []);
+    const buenas = d.getPageIndices().filter(i => !blancas.includes(i));
+    (await out.copyPages(d, buenas.length ? buenas : d.getPageIndices())).forEach(p => out.addPage(p));
+  }
   return await out.save();
 }
 function descargar(bytes, nombre) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); }
@@ -837,7 +841,7 @@ async function webHomo() {
   const estado = c => { const h = homo(c.id), d = h.docs || {};
     if (h.itv) return ["ITV pasada", "b-ok"]; if (d.conf) return ["Listo para ITV", "b-ok"]; if (h.solicitado) return ["Solicitado " + F.corta(h.solicitado).slice(0, 5), "b-curso"];
     if (c.doc_permiso && d.ft && d.cert) return ["Listo para solicitar", "b-curso"]; if (c.doc_permiso && d.ft) return ["Falta cert. taller", "b-yel"];
-    return [!d.guia ? "Esperando guía rápida" : "Esperando permiso y ficha", "b-pend"]; };
+    return ["Esperando permiso y ficha", "b-pend"]; };
   const slot = (c, k, t) => { const p = (homo(c.id).docs || {})[k];
     return `<div class="hslot ${p ? "ok" : ""}"><span>${t}</span>${p ? `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver</button>` : ""}<label class="ghost">${p ? "Cambiar" : "Subir"}<input type="file" class="fhomo" data-id="${c.id}" data-k="${k}" accept="application/pdf,image/*" style="display:none"></label></div>`; };
   return `<div class="top"><h1>Homologaciones</h1></div>

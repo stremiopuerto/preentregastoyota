@@ -258,3 +258,18 @@ function detectarComercial(u) {
 
 // Para unir PDF y convertir fotos en PDF (homologaciones)
 export const pdfLib = () => cargarScript(PDFLIB, "PDFLib");
+
+// Páginas en blanco de un PDF (se pinta cada página en pequeño y se mira si casi todo es blanco)
+export async function paginasEnBlanco(bytes) {
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: bytes.slice(0) }).promise, blancas = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const p = await doc.getPage(n), vp0 = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: 120 / vp0.width });
+    const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    await p.render({ canvasContext: ctx, viewport: vp }).promise;
+    const d = ctx.getImageData(0, 0, c.width, c.height).data; let tinta = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 600) tinta++;
+    if (tinta / (c.width * c.height) < 0.003) blancas.push(n - 1);
+  }
+  return blancas;
+}
