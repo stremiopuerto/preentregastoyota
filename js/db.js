@@ -91,6 +91,7 @@ export async function crearPendiente(coche_id, tipo, texto, foto = null) {
 export async function cerrarPendiente(id, cerrado, uid) {
   ok(await sb.from("pendientes").update({ cerrado, cerrado_por: uid, cerrado_at: new Date().toISOString() }).eq("id", id));
 }
+export async function reabrirPendiente(id) { ok(await sb.from("pendientes").update({ cerrado: null, cerrado_por: null, cerrado_at: null }).eq("id", id)); }
 export async function notaPendiente(pendiente_id, texto) { ok(await sb.from("pendiente_notas").insert({ pendiente_id, texto })); }
 
 // ---------- Ajustes ----------
