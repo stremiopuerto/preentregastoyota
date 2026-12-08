@@ -433,7 +433,7 @@ async function editarCita(id) {
   <label>Accesorios (separados por ;)</label><input id="eac" value="${esc((c.accesorios || []).join("; "))}">
   ${c.renting ? `<label class="chkl"><input type="checkbox" id="epost" ${c.paquete_postal ? "checked" : ""}> Paquete postal recibido (permiso y placas)</label>` : ""}
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="notas" value="${esc(c.notas || "")}">
-  ${extrasEdicion(c)}
+  ${extrasEdicion(c)}<button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
   <div class="note" id="ep" style="margin-bottom:10px"></div>
   <div class="two"><button class="btn grey" data-a="quitarPlanning" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarCita" data-id="${id}">Guardar</button></div>`, true);
   avisoPrep("ed", "ep");
@@ -538,7 +538,7 @@ function editarDatos(id) {
   <div class="two"><div style="flex:1"><label>Teléfono</label><input id="dtel" value="${esc(c.telefono || "")}"></div><div style="flex:1"><label>Renting</label><input id="dr" value="${esc(c.renting || "")}" placeholder="KINTO, ARVAL…"></div></div>
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="dno" value="${esc(c.notas || "")}">
   <div class="two"><div style="flex:1"><label>Día de preparación (vacío = sin mandar)</label><input type="date" id="dpd" value="${esc(c.prep_dia || "")}"></div></div>
-  ${extrasEdicion(c)}
+  ${extrasEdicion(c)}<button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
   <div class="two"><button class="btn grey" data-a="cerrar">Cancelar</button><button class="btn redf" data-a="guardarDatos" data-id="${id}">Guardar</button></div>`, true);
 }
 async function guardarDatos(id) {
@@ -620,7 +620,7 @@ async function editarSE(id) {
   <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="seb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="semat" value="${esc(c.matricula || "")}"></div></div>
   <label>Día de preparación</label>${diaSel("sed", c.prep_dia || F.hoy())}
   <label>Observaciones (las ven los chicos)</label><input id="seno" value="${esc(c.notas || "")}">
-  <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div>
+  <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div><button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
   <div class="two" style="margin-top:12px"><button class="btn grey" data-a="borrarCoche" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarSE" data-id="${id}">Guardar</button></div>`, true);
 }
 async function guardarSE(id) {
@@ -1186,10 +1186,30 @@ async function webHomo() {
 }
 
 // ----- Historial (web) -----
+// ----- Registro de cambios (lo escribe la base de datos sola) -----
+const CAMPOS = { cliente: "Cliente", modelo: "Modelo", bastidor: "Bastidor", matricula: "Matrícula", or_num: "Nº OR", comercial: "Comercial", motor: "Motor", motor_ok: "Motor comprobado", renting: "Renting", paquete_postal: "Paquete postal", accesorios: "Accesorios", marcacar: "Marcacar", notas: "Observaciones", prep_dia: "Día de preparación", entrega_fecha: "Día de entrega", entrega_hora: "Hora de entrega", telefono: "Teléfono", repaso_de: "Solo repasar", bola_homologar: "Homologar bola", taxi_cierre: "Taxi: cierre", taxi_or: "Taxi: OR", taxi_docu: "Taxi: docu", taxi_toma: "Taxi: toma taquimétrica", entregado: "Taxi entregado", doc_or: "Documento OR", doc_permiso: "Documento permiso", fin_at: "Preparación terminada", fin_por: "Terminado por", wa_recordatorio: "WhatsApp recordatorio", wa_encuesta: "WhatsApp encuesta", tipo: "Tipo", manual: "Manual" };
+const valorCambio = (campo, v) => { if (v == null || v === "") return "—"; if (v === "true") return "Sí"; if (v === "false") return "No";
+  if (campo === "fin_por" || campo === "creado_por") return P(v).nombre || v; if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return F.fechaHoraDe(v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return F.corta(v);
+  if (campo === "comercial") return COMERCIALES[v] || v; if (/^doc_/.test(campo)) return "subido"; if (v.startsWith("[")) { try { return JSON.parse(v).join("; ") || "—"; } catch (e) {} } return v; };
+const filaCambio = (x, conCoche) => `<div class="cmb"><span class="cmbt">${F.fechaHoraDe(x.at)}</span><span class="cmbp">${esc(P(x.por).nombre || "Sistema")}</span>${conCoche ? `<b class="cmbc">${esc(x.coche || "")}</b>` : ""}
+  <span>${x.accion === "alta" ? "Alta del coche" : x.accion === "borrado" ? `<b class="koc">Borrado</b> ${esc(x.antes || "")}` : `<b>${esc(CAMPOS[x.campo] || x.campo)}</b>: ${esc(valorCambio(x.campo, x.antes))} → <b>${esc(valorCambio(x.campo, x.despues))}</b>`}</span></div>`;
+async function cambiosCoche(id) {
+  let L; try { L = await db.cambios(id, 200); } catch (e) { return toast("Falta activar el registro de cambios (06_cambios.sql)"); }
+  modal(`<h2>Cambios de este coche</h2>${L.length ? `<div class="cmbl">${L.map(x => filaCambio(x, false)).join("")}</div>` : '<p>Sin cambios registrados todavía.</p>'}<button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`, true);
+}
+async function webCambios() {
+  let L, falta = false; try { L = await db.cambios(null, 400); } catch (e) { L = []; falta = true; }
+  const q = (S.cmbq || "").toUpperCase(), F2 = q ? L.filter(x => [x.coche, CAMPOS[x.campo], x.antes, x.despues, P(x.por).nombre].join(" ").toUpperCase().includes(q)) : L;
+  return `<div class="top"><h1>Historial</h1><div class="seg2"><button data-a="histV" data-v="dia">Preparación por día</button><button class="on" data-a="histV" data-v="cmb">Registro de cambios</button></div></div>
+  ${falta ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>Para activarlo, ejecuta una vez <b>supabase/06_cambios.sql</b> en Supabase (SQL Editor → pegar → Run). Desde ese momento se apunta todo solo.</span></div>` : ""}
+  <input id="cmbq" placeholder="Buscar: cliente, modelo, campo, persona…" value="${esc(S.cmbq || "")}" style="max-width:420px">
+  <div class="cmbl" style="max-width:900px">${F2.map(x => filaCambio(x, true)).join("") || '<div class="note">Sin cambios</div>'}</div>`;
+}
 async function webHist() {
+  if (S.histV === "cmb") return webCambios();
   const d = S.hday || F.hoy();
   const L = (await db.cochesPrepDia(d)).sort(orden), T = await db.tareas(L.map(c => c.id));
-  return `<div class="top"><h1>Historial</h1><input type="date" id="hpick" value="${d}" style="width:auto;margin:0"></div>
+  return `<div class="top"><h1>Historial</h1><div class="acts2">${esAdmin() ? `<div class="seg2"><button class="on" data-a="histV" data-v="dia">Preparación por día</button><button data-a="histV" data-v="cmb">Registro de cambios</button></div>` : ""}<input type="date" id="hpick" value="${d}" style="width:auto;margin:0"></div></div>
   <div class="sec">Preparación del ${F.diaSemana(d)} ${F.corta(d)} · ${L.length} coches</div>
   <div style="max-width:760px">${L.map(c => `<div class="item ${c.fin_at ? "ok" : ""}"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div><div class="line">${c.entrega_fecha ? "Entrega " + cuando(c) : ""} ${c.or_num ? "· OR " + esc(c.or_num) : ""}</div></div>
   <div style="text-align:right">${c.fin_at ? `<span class="badge b-ok">Terminado</span><div class="line" style="justify-content:flex-end">${av(c.fin_por)} ${F.horaDe(c.fin_at)}</div>` : `<span class="badge b-org">Sin terminar</span><div class="line">${progreso(c, T).d}/${progreso(c, T).t} tareas</div>`}
@@ -1291,6 +1311,7 @@ const A = {
   homoManual: async e => { const c = await db.coche(+e.dataset.id), b = elegirBola(c), p = b && (S.ajustes.manuales || {})[b.ref]; if (!p) return toast("Ese manual aún no está subido en Ajustes");
     await intento(async () => descargar(await bytesDoc(p), `${(c.matricula || c.chasis6 || "").toUpperCase()} MANUAL ${b.aim}.pdf`), "Manual"); },
   verFirma: () => verFirma(),
+  histV: e => { S.histV = e.dataset.v; render(); }, verCambios: e => cambiosCoche(+e.dataset.id),
   homoHist: () => { S.homoHist = !S.homoHist; render(); },
   homoCompletar: async e => { const id = +e.dataset.id; if (!confirmar("¿Solicitud completada? Pasa al Historial de homologaciones. El coche sigue en Pendientes o en el Planning como esté.")) return;
     await intento(async () => { await guardarHomo(id, { completada: F.hoy() }); toast("Homologación archivada"); render(); }); },
@@ -1323,7 +1344,7 @@ const A = {
     <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="tb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="tmat" value="${esc(c.matricula || "")}"></div></div>
     <div class="two"><div style="flex:1"><label>Día de preparación</label><input type="date" id="td" value="${esc(c.prep_dia || "")}"></div><div style="flex:1"><label>Nº OR</label><input id="tor" value="${esc(c.or_num || "")}"></div></div>
     <label>Observaciones · las ven los chicos</label><input id="tno" value="${esc(c.notas || "")}">
-    <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div>
+    <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div><button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
     <div class="two"><button class="btn grey" data-a="borrarCoche" data-id="${c.id}">Borrar taxi</button><button class="btn redf" data-a="guardarTaxiEd">Guardar</button></div>`, true); },
   guardarTaxiEd: async () => { const c = S.cache.taxi.L.find(x => x.id === S._tid);
     const p = leerExtras(c, { cliente: $("#tc").value.trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#tmat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#td").value || null, or_num: $("#tor").value.trim() || null, notas: $("#tno").value.trim() || null });
@@ -1379,6 +1400,7 @@ document.addEventListener("change", e => {
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "fcampa" && el.files[0]) subirCampa(el.files[0]);
   if (el.id === "fcap" && el.files[0]) leerCaptura(el.files[0]);
+  if (el.id === "cmbq") { S.cmbq = el.value; render(); }
   if (el.id === "ffirma" && el.files[0]) intento(async () => { toast("Limpiando la firma…"); const png = await prepararFirma(el.files[0]); const path = "ajustes/firma_sello.png";
     await db.subirDoc(path, png, "image/png"); await db.guardarAjuste("firma", path); S.ajustes.firma = path; S._firma = null; toast("Firma y sello guardados"); render(); verFirma(); }, "Firma");
   if (el.id === "fmanuales" && el.files.length) subirManuales([...el.files]);
