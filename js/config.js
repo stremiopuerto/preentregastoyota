@@ -48,3 +48,42 @@ export const REPASO = ["Presión de neumáticos","Polvo exterior y goterones","C
 
 export const TXT_RECORDATORIO = "Hola{nombre}, le escribe Miguel Martínez, de Hispaljarafe Toyota (Camas). Le recordamos su cita para la entrega de su {modelo}{matricula}: {dia} {fecha} a las {hora}.\n\nPara que la entrega sea más ágil, le dejamos:\n- Vídeo para configurar la app de Toyota en su móvil: {video}\n- Guía básica de su {modelo}: {guia}\n\nAsí en la entrega podremos dedicarnos a resolver sus dudas y conectar su teléfono. Si necesita cambiar la cita, responda a este mensaje.\n\nUn saludo.";
 export const TXT_ENCUESTA = "Hola{nombre}, soy Miguel Martínez, de Hispaljarafe Toyota. Espero que esté disfrutando de su {modelo}.\n\nEn estos días le llegará por correo electrónico una breve encuesta de Toyota sobre la entrega de su vehículo. Le agradeceríamos mucho que dedicara un par de minutos a responderla: su opinión nos ayuda a mejorar.\n\nMuchas gracias y un saludo.";
+
+// ---------- Homologación de bolas: catálogo sacado de los expedientes aceptados ----------
+export const VEHICULOS_HOMO = [
+  { re: /HILUX/i, denominacion: "TOYOTA HILUX", tipo: "AN1P(EU,N)", variante: "GUN125(LD)", contrasena: "e6*2007/46*0337*15" },
+  { re: /LAND|LC ?250/i, denominacion: "TOYOTA LAND CRUISER", tipo: "J25M(T)", variante: "GDJ251(N)", contrasena: "e6*2018/858*00296*02" },
+  { re: /RAV/i, denominacion: "TOYOTA RAV4", tipo: "XA6(M)", variante: "AXAP62(N)", contrasena: "e5*2018/858*00502*03" },
+  { re: /C-?HR/i, denominacion: "TOYOTA C-HR", tipo: "AX2T(M)", variante: "ZYX20(H)", contrasena: "e6*2018/858*00294*04" },
+  { re: /PROACE/i, denominacion: "Proace City Verso Electric", tipo: "E", variante: "Z", contrasena: "e2*2007/46*0685*11" },
+  { re: /AYGO/i, denominacion: "TOYOTA AYGO X", tipo: "AB7(JP)", variante: "MABH10(H)", contrasena: "e6*2018/858*00060*05" }
+];
+const NOTA = aim => `Nota: La instalación de este accesorio ha sido realizada según el manual de instalación con referencia original TOYOTA ${aim}.`;
+export const BOLAS = [
+  { ref: "PW960-0K006", modelo: /HILUX/i, clase: "De brida", aim: "AIM 006 428-4",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por Brink Towing Systems B.V., con referencia PW960-0K006, clase F, tipo 5733 y con contraseña de homologación E11*55R-01*10041, e instalación de bola comercializada por TOYOTA con referencia PZ408-00551-01, con contraseña de homologación E11*55R-01*5950, clase A50-X, tipo 530097, apto para remolques de ejes centrales y de barra de tracción, incluido en la homologación de tipo del vehículo." },
+  { ref: "PW960-60010", modelo: /LAND|LC ?250/i, clase: "Fija", aim: "AIM 006 300-2",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por BRINK B.V., con referencia PW960-60010, clase A50-X, tipo 40165 y con contraseña de homologación E11*55R-02*12152, apto para remolques de ejes centrales y de barra de tracción. Incluido en la homologación de tipo del vehículo." },
+  { ref: "PW960-60012", modelo: /LAND|LC ?250/i, clase: "Desmontable", aim: "AIM 006 302-4",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por BRINK B.V., con referencia PW960-60012, clase A50-X, tipo 40119 y con contraseña de homologación E11*55R-02*12150, apto para remolques de ejes centrales y de barra de tracción. Incluido en la homologación de tipo del vehículo." },
+  { ref: "PW960-42015", modelo: /RAV/i, clase: "Fija", aim: "AIM 006 553-4",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por Brink Towing Systems B.V., con referencia PW960-42015, clase A50-X, tipo 40240 y con contraseña de homologación E11*55R-02*13086, apto para remolques de ejes centrales y de barras de tracción." },
+  { ref: "PW960-42016", modelo: /RAV/i, clase: "Desmontable vertical", aim: "AIM 006 555-3",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por BRINK TOWING SYSTEMS B.V., con referencia PW960-42016, clase A50-X, tipo 40242 y con contraseña de homologación E11*55R-02*13087, apto para remolques de ejes centrales y de barras de tracción." },
+  { ref: "PW960-42009", modelo: /RAV/i, clase: "Fija (RAV4 anterior / PHEV)", aim: "AIM 006 490-1",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por Brink Towing Systems B.V., con referencia PW960-42009, clase A50-X, tipo 6279 y con contraseña de homologación E11*55R-01*11329, apto para remolques de ejes centrales y de barra de tracción." },
+  { ref: "PW960-10017", modelo: /C-?HR/i, clase: "Desmontable vertical", aim: "AIM 005 285-4",
+    texto: "Instalación de dispositivo de acoplamiento mecánico, comercializado por TOYOTA y fabricado por Brink B.V., con referencia PW960-10017, clase A50-X, tipo 6960 y con contraseña de homologación E11*55R-02*12049, apto para remolques de ejes centrales y de barras de tracción." },
+  { ref: "PZ4L0-H5552", modelo: /PROACE/i, clase: "Fija", aim: "AIM 006 408-1",
+    texto: "Instalación de dispositivo de acoplamiento, comercializado por TOYOTA, con referencia PZ4L0-H5552 y contraseña de homologación E24*55R-01*0448, apto para remolques de ejes centrales, incluido en la homologación de tipo del vehículo." },
+  { ref: "PW962-0H005", modelo: /AYGO/i, clase: "Portabicicletas (no remolca)", aim: "AIM 006 623-4",
+    texto: "Instalación de soporte portabicicletas comercializados por TOYOTA, con referencia PW962-0H005, incluido en la homologación de tipo del vehículo. Dispositivo no apto para remolcar (Instala etiqueta identificativa en portón trasero). Carga vertical máxima: 50kg. Tipificada con el Código de Reforma: 8.52" }
+].map(b => ({ ...b, nota: NOTA(b.aim) }));
+export const CERT_TALLER = {
+  cabecera: ["MANUAL DE REFORMAS EN VEHÍCULOS", "ANEXO III del R.D. 866/2010", "MODELO CERTIFICADO DEL TALLER"],
+  intro: "D. Mario Gregorio de Tejada Muñoz, expresamente autorizado por la Empresa: Nimo Gordillo Aljarafe S.L., domicilio en Camas (41900), provincia de Sevilla, Avd. Extremadura nº 5 y 7, con teléfono 955982215 y dedicada a la actividad de Reparación de vehículos (Mecánica), con n.º de registro industrial SE 41038894 y n.º de registro especial (1) 2653",
+  certifica: "Que la mencionada empresa ha realizado la/s reforma/s, y asume la responsabilidad de la ejecución, sobre el vehículo marca TOYOTA, tipo {tipo}, variante {variante}, con contraseña de homologación {contrasena} y denominación comercial {denominacion}, matrícula {matricula} y n.º de bastidor {bastidor} de acuerdo con:",
+  puntos: ["La normativa vigente en materia de reformas de vehículos.", "Las normas del fabricante del vehículo aplicables a la/s reforma/s llevadas a cabo en dicho vehículo.", "El proyecto técnico de la/s reforma/s, adjunto al expediente."],
+  garantia: "Garantizando que se cumple lo previsto en el artículo 6 del Reglamento General de vehículos y, en su caso, en el artículo 9 del Real Decreto 1457/1986, de 10 de enero, por el que se regula la actividad industrial en talleres de vehículos automóviles, de equipos y sus componentes, modificado por 455/2010, de 16 de abril.",
+  firma: ["Firma y sello", "Fdo.: Mario Gregorio de Tejada Muñoz", "Responsable técnico"]
+};

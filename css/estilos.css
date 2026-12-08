@@ -611,3 +611,6 @@ tr.bloqojo td{background:#fff1d6!important;color:#7a3d00;font-size:12.5px;font-w
 .hacc{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .hacc button:disabled{opacity:.35;cursor:not-allowed}
 .hacc .prin{border-color:var(--ink);font-weight:800}
+.manrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}.manrow span:first-child{flex:1}
+.manrow label.ghost{cursor:pointer;padding:4px 9px;font-size:12px}
+.mini2{padding:2px 8px!important;font-size:11.5px!important;margin-left:6px}
