@@ -33,6 +33,7 @@ const dudoso = c => DUDOSOS.includes(c.modelo) && c.motor === "normal" && !c.mot
 const notas = c => (c.notas || "").split(",").map(x => x.trim()).filter(Boolean);
 const placasOficina = c => !!c.renting && RENTING.test(c.renting);
 const esExpo = c => c.tipo === "repaso";
+const sinEnt = c => c.sin_entrega === true || (c.manual && ["expo", "demo", "sustitutivo"].includes(c.tipo) && !c.entrega_fecha && /SIN ENTREGA/.test(c.cliente || ""));
 const TAREAS_EXPO = ["Aspirar vehículos", "Repasar coches", "Cargar batería"];
 function tareasDe(c) {
   if (esExpo(c)) return [{ b: "Repasar exposición", items: TAREAS_EXPO.map((t, i) => ({ id: "x" + i, t })) }];
@@ -273,8 +274,8 @@ async function renderHistApp() {
 
 // ---------------- WEB ----------------
 const MENU = () => S.perfil.rol === "admin"
-  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
-  : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning"]], abajo: [] };
+  ? { arriba: [["plan", "Planning Entregas"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
+  : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning Entregas"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning Entregas"]], abajo: [] };
 const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : '<i class="live off" title="Lavadero cerrado (trabaja L–V de 07 a 15h)"></i>';
 const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
 const bannerPrueba = () => F.enPrueba() ? `<div class="prueba">MODO PRUEBA · la app cree que hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "";
@@ -314,10 +315,10 @@ function festSel(d) {
 }
 async function webPlan() {
   const edit = esAdmin(), seg = S.perfil.rol === "seguros";
-  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost bloqb" data-a="bloquear">Bloquear horas</button><button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
+  const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost bloqb" data-a="bloquear">Bloquear horas</button><button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="ghost sinb" data-a="sinEntrega">+ Preparar sin entrega</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
   const movil = innerWidth < 760;
   const headM = `<div class="mhead"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>
-    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
+    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn" data-a="sinEntrega">Sin entrega</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
   const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
   if (S.pview === "sem" && movil) {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
@@ -331,7 +332,7 @@ async function webPlan() {
      ${rs.map(c => `<div class="we ${(c.entrega_hora || "") > "14" ? "pm" : "am"}">${esc(c.entrega_hora || "")}h ${esc(c.modelo)}<br><b>${esc((c.cliente || "").toUpperCase())}</b></div>`).join("") || `<div class="wfree">${fe === "completo" ? "FESTIVO" : "Sin entregas"}</div>`}</div>`; }).join("")}</div>`;
   }
   const [L, prepDia] = await Promise.all([db.cochesEntrega(S.pday, S.pday), db.cochesPrepDia(S.pday)]);
-  const EX = prepDia.filter(esExpo), conPrep = [...L.filter(c => c.prep_dia), ...EX].map(c => c.id);
+  const EX = prepDia.filter(esExpo), SE = prepDia.filter(sinEnt), conPrep = [...L.filter(c => c.prep_dia), ...EX, ...SE].map(c => c.id);
   const [SG, T, PD, wa] = await Promise.all([db.seguros(L.map(c => c.id)), db.tareas(conPrep), db.pendientes(), esAdmin() ? pendWA() : null]);
   const PDa = PD.filter(p => !p.cerrado);
   S.cache.plan = { L };
@@ -352,6 +353,7 @@ async function webPlan() {
       return (bl ? `<tr class="bloqojo"><td colspan="11">Ojo: hora bloqueada (${esc(bl.motivo)}) y hay cita</td></tr>` : "") + xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
   const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th>Documentos</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
   const expoHTML = EX.map(c => { const [e, cls] = estado(c, T, PDa); return `<div class="expofila"><b>REPASAR EXPOSICIÓN</b><span>${TAREAS_EXPO.join(" · ")}</span><span class="badge ${cls}">${e}${c.fin_at ? " · " + esc(P(c.fin_por).iniciales) + " " + F.horaDe(c.fin_at) : ""}</span>${edit ? `<button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button>` : ""}</div>`; }).join("");
+  const seHTML = SE.map(c => { const [e, cls] = estado(c, T, PDa); return `<div class="expofila sinf"><b>${esc(c.tipo.toUpperCase())} · SIN ENTREGA</b><span>${esc(c.modelo)} · Bastidor <b>${esc(c.chasis6 || "—")}</b>${c.matricula ? " · " + esc(c.matricula) : ""}${c.notas ? " · " + esc(c.notas) : ""}</span>${campaBadge(c)}<span class="badge ${cls}">${e}</span>${edit ? `<button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button>` : ""}</div>`; }).join("");
   if (innerWidth < 760) {   // móvil: fichas pequeñas
     const ficha = c => `<div class="fm"><div class="fm1"><b>${esc(c.entrega_hora || "")}h</b><span>${esc(c.modelo)}</span>${motorBadge(c)}${edit ? lapiz("editar", c.id) : ""}</div>
       <div class="fmc">${esc(c.cliente)}</div>
@@ -361,14 +363,14 @@ async function webPlan() {
     const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h) && !bloqueoEn(S.pday, h)); const bls = bloqueosDe(S.pday).filter(b => pm ? b.hasta > "14" : b.desde < "14");
       return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${bls.map(b => `<div class="fmb"><b>BLOQUEADO</b><span>${esc(b.motivo)} · ${b.desde}–${b.hasta}</span></div>`).join("")}${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
     const cuerpoM = fe === "finde" ? `<div class="empty"><b>Fin de semana</b></div>` : fe === "completo" && !L.length ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>` : grupo("MAÑANA", false) + grupo("TARDE", true);
-    return headM + dnavM(`<b>${S.pday === F.hoy() ? "Hoy · " : ""}${F.diaSemana(S.pday)}</b><span>${F.corta(S.pday)}${fe && fe !== "finde" ? " · FESTIVO" : ""}</span>`, 1) + expoHTML + cuerpoM;
+    return headM + dnavM(`<b>${S.pday === F.hoy() ? "Hoy · " : ""}${F.diaSemana(S.pday)}</b><span>${F.corta(S.pday)}${fe && fe !== "finde" ? " · FESTIVO" : ""}</span>`, 1) + expoHTML + seHTML + cuerpoM;
   }
   const cuerpo = fe === "finde" ? `<div class="empty"><b>Fin de semana</b>Sin entregas</div>`
     : fe === "completo" ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>${L.length ? `<div class="note">Ojo: hay ${L.length} cita${L.length > 1 ? "s" : ""} puesta${L.length > 1 ? "s" : ""} este día.</div>` + tabla : ""}` : tabla;
   return head + `<div class="dnav"><button class="ghost" ${S.pday === F.hoy() ? "disabled" : ""} data-a="irdia" data-d="${F.hoy()}">Hoy</button><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button><input type="date" id="dpick" value="${S.pday}">${festSel(S.pday)}
   ${wa && wa.n ? `<button class="wapill" data-a="wv" data-k="wa">${wa.n} WhatsApp por enviar hoy</button>` : ""}</div>
   ${seg ? `<div class="note">Edu: la columna <b>Seguro</b> es tuya. Elige del desplegable o escribe lo que necesites.</div>` : ""}
-  ${expoHTML}<div class="day ${fe === "completo" ? "festday" : ""}">${cuerpo}</div>`;
+  ${expoHTML}${seHTML}<div class="day ${fe === "completo" ? "festday" : ""}">${cuerpo}</div>`;
 }
 async function marcarFestivo(v) {
   const m = { ...(S.ajustes.festivos || {}) };
@@ -487,7 +489,7 @@ function posiblesDuplicados(L) {
 }
 async function webBandeja() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
-  const L = L0.filter(c => c.tipo !== "taxi" && !esExpo(c)).sort((a, b) => b.id - a.id);
+  const L = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)).sort((a, b) => b.id - a.id);
   const T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id));
   const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ✓ ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<span class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}">${progreso(c, T).d ? "Preparando" : "Se prepara"} ${F.corta(c.prep_dia).slice(0, 5)}</span>` : `<button class="ghost prepb" data-a="prepararYa" data-id="${c.id}">Preparar ya</button>`;
   const k = campa();
@@ -563,6 +565,54 @@ async function guardarManual() {
   const f = $("#md").value, same = $("#same").checked;
   const o = { tipo: "entrega", manual: true, cliente: $("#mc").value.trim().toUpperCase() || "SIN NOMBRE", modelo: $("#mm").value.trim(), motor: $("#mmo").value, motor_ok: $("#mmo").value !== "normal", bastidor: $("#mb").value.replace(/\s/g, "").toUpperCase() || null, entrega_fecha: f, entrega_hora: $("#mh").value, prep_dia: prepPara(f, same), comercial: $("#mv").value || null, telefono: $("#mt").value.replace(/\s/g, "") || null, notas: $("#notas").value.trim() || null };
   await intento(async () => { await db.crearCoche(o); cerrar(); S.pday = f; S.wview = "plan"; toast("Cita añadida"); render(); });
+}
+
+// ----- Preparar un coche que no se entrega (demo, expo, sustitutivo) -----
+function sinEntrega() {
+  const d0 = F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
+  modal(`<h2>Preparar sin entrega</h2><p>Demo, exposición o sustitutivo: los chicos lo preparan con el checklist completo, pero no entra en el planning de entregas ni en Citas pendientes.</p>
+  <label class="drop peq" id="secap"><b>Pega o sube la captura</b> del Customer Contract (Ctrl+V) y relleno modelo, bastidor y color<input type="file" id="fcap" accept="image/*,application/pdf" style="display:none"></label><div class="note" id="secapn" style="display:none"></div>
+  <div class="two"><div style="flex:1"><label>Para</label><select id="set">${[["demo", "Demo"], ["expo", "Exposición"], ["sustitutivo", "Sustitutivo"]].map(([k, t]) => `<option value="${k}">${t}</option>`).join("")}</select></div><div style="flex:1"><label>Lo pide</label>${comSel("sev", "VARU")}</div></div>
+  <div class="two"><div style="flex:1"><label>Modelo</label>${modeloIn("sem")}</div><div style="flex:1"><label>Motor</label>${motorSel("semo", "normal")}</div></div>
+  <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="seb"></div><div style="flex:1"><label>Matrícula</label><input id="semat" placeholder="Si la tiene"></div></div>
+  <div class="two"><div style="flex:1"><label>Color</label><input id="secol"></div><div style="flex:1.2"><label>Día de preparación</label>${diaSel("sed", d0)}</div></div>
+  <label>Observaciones</label><input id="seno">${btns("Mandar a preparar", "guardarSinEntrega")}`, true);
+}
+async function leerCaptura(file) {
+  const n = $("#secapn"); n.style.display = ""; n.textContent = "Leyendo la captura…";
+  try {
+    let txt;
+    if (/pdf/i.test(file.type)) txt = (await leerPDF({ name: file.name, arrayBuffer: () => file.arrayBuffer() }, t => n.textContent = t)).paginas.join("\n");
+    else {
+      const img = await createImageBitmap(file), c = document.createElement("canvas"); c.width = img.width * 2; c.height = img.height * 2;
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+      let osc = 0; for (let i = 0; i < p.length; i += 400) osc += (p[i] + p[i + 1] + p[i + 2]) < 300; const invertir = osc > p.length / 800;   // pantalla negra → invertir
+      for (let i = 0; i < p.length; i += 4) { let v = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; if (invertir) v = 255 - v; v = v > 150 ? 255 : 0; p[i] = p[i + 1] = p[i + 2] = v; }
+      x.putImageData(d, 0, 0); txt = (await (await trabajadorOCR()).recognize(c)).data.text;
+    }
+    const lin = txt.split(/\n/), g = re => ((txt.match(re) || [])[1] || "").trim();
+    const vin = (g(/Identif\S*\s*:?\s*([A-Z0-9 ]{17,20})/i).replace(/\s/g, "").replace(/O/g, "0").match(/[A-HJ-NPR-Z0-9]{17}/) || [buscarBastidor(txt) || ""])[0];
+    const iMod = lin.findIndex(l => /Modelo/i.test(l)), zona = lin.slice(Math.max(iMod, 0), iMod + 3).join(" ");
+    const mod = [...MODELOS].sort((a, b) => b.length - a.length).find(m => new RegExp("\\b" + m.replace(/[+]/g, "\\+").replace(/ /g, "\\s*") + "\\b", "i").test(zona));
+    const color = g(/Color\.*\s*:?\s*\d{3}\s+([A-Za-zÁÉÍÓÚáéíóúñÑ ]+?)(?:\s{2,}|\s+Tapicer|$)/m);
+    const mat = g(/Matr[ií]cula\.*\s*:?\s*(\d{4}\s?[BCDFGHJKLMNPRSTVWXYZ]{3})/i);
+    if (mod) $("#sem").value = mod; if (vin) $("#seb").value = vin; if (color) $("#secol").value = color; if (mat) $("#semat").value = mat.replace(/\s/g, "");
+    if (/plug|phev/i.test(zona)) $("#semo").value = "enchufable"; else if (/\bbev\b|el[eé]ctric|bz4x/i.test(zona)) $("#semo").value = "electrico";
+    n.innerHTML = vin ? `Leído: <b>${esc(mod || "modelo ?")}</b> · bastidor <b>${esc(vin)}</b>${color ? " · " + esc(color) : ""}. Revísalo antes de guardar.` : "No he encontrado el bastidor en la captura. Escríbelo a mano.";
+  } catch (e) { console.error(e); n.textContent = "No pude leer la captura: " + e.message; }
+}
+document.addEventListener("paste", e => { if (!$("#secap")) return; const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); leerCaptura(f); } });
+async function guardarSinEntrega() {
+  const tipo = $("#set").value, bastidor = $("#seb").value.replace(/\s/g, "").toUpperCase(), d = $("#sed").value, modelo = $("#sem").value.trim();
+  if (!modelo) return toast("Falta el modelo");
+  if (bastidor && bastidor.length !== 17 && !confirmar("El bastidor no tiene 17 caracteres. ¿Guardar igualmente?")) return;
+  const notas = [$("#secol").value.trim(), $("#seno").value.trim()].filter(Boolean).join(" · ") || null;
+  await intento(async () => {
+    if (bastidor) { const ya = (await db.cochePorChasis(bastidor.slice(-6))).find(x => x.bastidor === bastidor && !x.fin_at);
+      if (ya && !confirmar(`Ese bastidor ya está en la web (${ya.cliente}). ¿Crear otro igualmente?`)) return; }
+    await db.crearCoche({ tipo, manual: true, cliente: tipo.toUpperCase() + " · SIN ENTREGA", modelo, motor: $("#semo").value, motor_ok: true, bastidor: bastidor || null, matricula: $("#semat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: d, comercial: $("#sev").value || null, notas });
+    cerrar(); S.pday = d; S.wview = "plan"; toast(`Mandado a preparar el ${F.diaSemana(d).toLowerCase()} ${F.corta(d)}`); render();
+  });
 }
 
 // ----- Arrastrar documentos -----
@@ -732,7 +782,7 @@ async function webVivo() {
   L.forEach(c => {
     PD.filter(p => p.coche_id === c.id).forEach(p => al.push(`<div class="item" style="${p.tipo === "def" ? "background:var(--badbg);border-color:#f5c2c8" : "background:var(--yel);border-color:var(--yelline)"}">${p.tipo === "def" ? "Desperfecto" : "Falta"}: <b>${esc(p.texto)}</b><div class="line">${esc(c.modelo)} · ${esc(c.cliente)} · ${esc(P(p.creado_por).nombre)} · ${F.horaDe(p.creado_at)}</div></div>`));
     if (c.fin_at) al.push(`<div class="item ok"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> terminado<div class="line">${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div></div>`);
-    if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo" && !esExpo(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
+    if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo" && !esExpo(c) && !sinEnt(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
   });
   return `<div class="top"><h1>${liveDot(true)}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>
@@ -1015,7 +1065,7 @@ const A = {
     modal(`<h2>Mandar a preparar</h2><p>Los chicos lo lavan y preparan, pero sigue pendiente de cita. Cuando lo cites, saldrá como SOLO REPASAR.</p><label>Día de preparación</label>${diaSel("pyd", d0)}${btns("Mandar a preparar", "guardarPrepararYa")}`); S._pyid = id; },
   guardarPrepararYa: async () => { const d = $("#pyd").value; await intento(async () => { await db.cambiarCoche(S._pyid, { prep_dia: d }); cerrar(); toast(`Mandado a preparar el ${F.diaSemana(d).toLowerCase()} ${F.corta(d)}`); render(); }); },
   borrarCoche: async e => { if (!confirmar("¿BORRAR este coche por completo? Desaparece de todas partes con sus tareas. Si solo quieres quitar la cita, usa el lápiz → Quitar del planning.")) return; await intento(() => db.borrarCoche(+e.dataset.id)); cerrar(); render(); },
-  manual: entregaManual, guardarManual, citar: e => citar(+e.dataset.id), guardarCitar,
+  manual: entregaManual, guardarManual, sinEntrega, guardarSinEntrega, citar: e => citar(+e.dataset.id), guardarCitar,
   editarDatos: e => editarDatos(+e.dataset.id), guardarDatos: e => guardarDatos(+e.dataset.id), unir: e => unir(+e.dataset.id, +e.dataset.b),
   instalar: async () => { if (!S._instalar) return; S._instalar.prompt(); await S._instalar.userChoice; S._instalar = null; render(); },
   bola: async e => { const si = e.dataset.v === "1"; await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: si })); toast(si ? "Añadido a Homologaciones" : "Sin homologación"); render(); },
@@ -1090,6 +1140,7 @@ document.addEventListener("change", e => {
   }
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "fcampa" && el.files[0]) subirCampa(el.files[0]);
+  if (el.id === "fcap" && el.files[0]) leerCaptura(el.files[0]);
   if (el.classList.contains("fmanual") && el.files[0]) { const ref = el.dataset.ref, f = el.files[0];
     intento(async () => { toast("Subiendo manual (puede tardar)…"); const path = `manuales/${ref}.pdf`; await db.subirDoc(path, f);
       const m = { ...(S.ajustes.manuales || {}), [ref]: path }; await db.guardarAjuste("manuales", m); S.ajustes.manuales = m; toast("Manual " + ref + " guardado"); render(); }, "Subir manual"); }
