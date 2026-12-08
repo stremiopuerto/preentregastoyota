@@ -912,32 +912,48 @@ async function copiarImg(m) { try { const b = await (await fetch(S.ajustes.imgs[
 // ----- Taxis -----
 const necesitaToma = c => !/corolla sedan|bz4x/i.test(c.modelo || "");
 const taxiOk = c => c.taxi_cierre && c.taxi_or && c.taxi_docu && (!necesitaToma(c) || c.taxi_toma);
+// Etapas de un taxi: cierre → (OR) → día de lavado (lo eliges tú) → lavado → Malaver rotula → lo entrega Malaver, o vuelve y lo entregas tú
+const etapaTaxi = c => c.entregado ? 6 : (c.taxi_vuelta || c.entrega_fecha) ? 5 : c.taxi_malaver ? 4 : c.fin_at ? 3 : c.prep_dia ? 2 : 1;
+const ETAPAS_TAXI = { 1: ["Sin día de lavado", "Cuando quieras que se prepare, ponle día"], 2: ["En el lavadero", ""], 3: ["Lavado · listo para llevar a Malaver", ""], 4: ["En Malaver rotulando", "Lo entrega Malaver, o vuelve a la tienda y lo entregas tú"], 5: ["En la tienda · lo entrego yo", ""], 6: ["Entregados", ""] };
 async function webTaxis() {
   const TT = await db.cochesTaxi(), ent = !!S.taxiEnt, nEnt = TT.filter(c => c.entregado).length;
-  const L = TT.filter(c => !!c.entregado === ent).sort((a, b) => (taxiOk(a) - taxiOk(b)) || (a.prep_dia || "").localeCompare(b.prep_dia || ""));
+  const L = TT.filter(c => !!c.entregado === ent);
   const T = await db.tareas(L.map(c => c.id)); S.cache.taxi = { L };
   const chk = (c, k, lab) => c[k] ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="${k}" title="Pulsa para desmarcar">✓</button>` : `<button class="ghost" data-a="taxiChk" data-id="${c.id}" data-k="${k}">${lab}</button>`;
   const nt = L.filter(c => necesitaToma(c) && !c.taxi_toma).length;
-  return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a pendientes" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
-  ${nt ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
-  <div class="day"><table><tr><th>Modelo</th><th>Cliente</th><th>Bastidor</th><th>Cierre</th><th>OR</th><th>Docu</th><th>Toma taquimétrica</th><th>Lavadero</th><th>Entrega</th></tr>
-  ${L.map((c, k) => `<tr class="${k % 2 ? "z" : ""}${taxiOk(c) ? " tok" : ""}"><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}</td><td>${esc(c.chasis6 || "—")}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${chk(c, "taxi_or", "Marcar")}</td><td>${chk(c, "taxi_docu", "Marcar")}</td>
-  <td>${!necesitaToma(c) ? '<span style="color:#b0b0b6">No aplica</span>' : c.taxi_toma ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="taxi_toma" title="Pulsa para desmarcar">✓</button> <small style="color:var(--mut)">pedida ${F.corta(c.taxi_toma)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button>`}</td>
-  <td>${c.fin_at ? '<span class="badge b-ok">Terminado</span>' : progreso(c, T).d ? '<span class="badge b-curso">En curso</span>' : `<span class="badge b-pend">${c.prep_dia ? F.corta(c.prep_dia) : "Sin día"}</span>`}</td>
-  <td>${c.entrega_fecha ? `<span class="badge b-curso">Yo · ${cuando(c)}</span>` : `<button class="ghost" data-a="taxiYo" data-id="${c.id}">La entrego yo</button>`} ${ent ? `<button class="ghost" data-a="taxiFin" data-id="${c.id}">Deshacer entrega</button>` : `<button class="ghost" data-a="taxiFin" data-id="${c.id}" title="Pasa a Taxis entregados">✓ Entregado</button>`} ${lapiz("taxiEditar", c.id, "Editar taxi")}</td></tr>`).join("") || `<tr><td colspan="11">${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</td></tr>`}</table></div>`;
+  const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<button class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}" style="border:0;cursor:pointer" data-a="taxiDia" data-id="${c.id}" title="Cambiar día">${progreso(c, T).d ? "En curso" : F.diaSemana(c.prep_dia).slice(0, 3) + " " + F.corta(c.prep_dia).slice(0, 5)}</button>` : `<button class="addb" data-a="taxiDia" data-id="${c.id}">Poner día</button>`;
+  const destino = c => { const e = etapaTaxi(c);
+    if (e === 6) return `<span class="badge b-ok">${c.entrega_fecha ? "Lo entregué yo " + F.corta(c.entrega_fecha) : "Entregado por Malaver"}</span> <button class="ghost" data-a="taxiFin" data-id="${c.id}">Deshacer</button>`;
+    if (e === 5) return `${c.taxi_malaver ? `<small class="mut">Rotulado en Malaver · vuelto ${c.taxi_vuelta ? F.corta(c.taxi_vuelta).slice(0, 5) : ""}</small> ` : ""}${c.entrega_fecha ? `<button class="badge b-curso" style="border:0;cursor:pointer" data-a="taxiYo" data-id="${c.id}">Cita ${cuando(c)}</button>` : `<button class="addb" data-a="taxiYo" data-id="${c.id}">Dar cita</button>`} <button class="ghost" data-a="taxiFin" data-id="${c.id}">✓ Entregado</button>`;
+    if (e === 4) return `<small class="mut">Desde ${F.corta(c.taxi_malaver).slice(0, 5)}</small> <button class="ghost" data-a="taxiFin" data-id="${c.id}">✓ Lo entregó Malaver</button> <button class="ghost" data-a="taxiVuelta" data-id="${c.id}">Vuelve a la tienda</button>`;
+    return `<button class="ghost" data-a="taxiMalaver" data-id="${c.id}" ${e === 3 ? "" : 'title="Aún no está lavado"'}>Llevado a Malaver</button> <button class="ghost" data-a="taxiYo" data-id="${c.id}">Lo entrego yo</button>`; };
+  const fila = (c, k) => `<tr class="${k % 2 ? "z" : ""}"><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}${c.notas ? `<br><small class="koc">${esc(c.notas)}</small>` : ""}</td><td>${esc(c.chasis6 || "—")}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver</button>` : chk(c, "taxi_or", "Marcar")}</td><td>${chk(c, "taxi_docu", "Marcar")}</td>
+  <td>${!necesitaToma(c) ? '<span style="color:#b0b0b6">No aplica</span>' : c.taxi_toma ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="taxi_toma" title="Pulsa para desmarcar">✓</button> <small style="color:var(--mut)">${F.corta(c.taxi_toma).slice(0, 5)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button>`}</td>
+  <td>${lavado(c)}</td><td class="tdest">${destino(c)}</td><td class="pencell">${lapiz("taxiEditar", c.id, "Editar taxi")}</td></tr>`;
+  const cab = `<tr><th>Modelo</th><th>Cliente</th><th>Bastidor</th><th>Cierre</th><th>OR</th><th>Docu</th><th>Toma</th><th>Lavadero</th><th>Malaver / entrega</th><th></th></tr>`;
+  const grupos = ent ? [6] : [1, 2, 3, 4, 5];
+  const cuerpo = grupos.map(g => { const G = L.filter(c => etapaTaxi(c) === g).sort((a, b) => (a.prep_dia || a.creado_at || "").localeCompare(b.prep_dia || b.creado_at || "")); if (!G.length) return "";
+    return `<div class="sec">${ETAPAS_TAXI[g][0]} · ${G.length}${ETAPAS_TAXI[g][1] ? ` <small style="text-transform:none;font-weight:500">— ${ETAPAS_TAXI[g][1]}</small>` : ""}</div><div class="day"><table>${cab}${G.map(fila).join("")}</table></div>`; }).join("");
+  return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a taxis en curso" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
+  ${nt && !ent ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
+  ${cuerpo || `<div class="empty"><b>${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</b></div>`}`;
 }
 function taxiNuevo() {
   modal(`<h2>Nuevo taxi</h2><p>Datos del cierre económico</p>
   <div class="two"><div style="flex:1"><label>Apellidos</label><input id="ta"></div><div style="flex:1"><label>Nombre</label><input id="tn"></div></div>
   <div class="two"><div style="flex:1"><label>Modelo</label>${modeloIn("tm", "Corolla Sedan")}</div><div style="flex:1"><label>Bastidor</label><input id="tb"></div></div>
-  <label>Día de preparación</label>${diaSel("td", F.laborableSiguiente(F.hoy()))}${btns("Añadir", "guardarTaxi")}`);
+  <label>Día de lavado (puedes dejarlo para luego)</label><input type="date" id="td" value="">${btns("Añadir", "guardarTaxi")}`);
 }
 async function guardarTaxi() {
-  const o = { tipo: "taxi", comercial: "MALAVER", cliente: ($("#ta").value + " " + $("#tn").value).trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.trim().toUpperCase() || null, prep_dia: $("#td").value, taxi_cierre: true };
-  await intento(async () => { const prev = o.bastidor ? (await db.cochePorChasis(o.bastidor.slice(-6)))[0] : null; if (prev) await db.cambiarCoche(prev.id, o); else await db.crearCoche(o); cerrar(); toast("Taxi añadido a la preparación"); render(); });
+  const o = { tipo: "taxi", comercial: "MALAVER", cliente: ($("#ta").value + " " + $("#tn").value).trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.trim().toUpperCase() || null, prep_dia: $("#td").value || null, taxi_cierre: true };
+  await intento(async () => { const prev = o.bastidor ? (await db.cochePorChasis(o.bastidor.slice(-6)))[0] : null; if (prev) await db.cambiarCoche(prev.id, o); else await db.crearCoche(o); cerrar(); toast(o.prep_dia ? "Taxi añadido al lavadero" : "Taxi añadido · ponle día cuando quieras"); render(); });
 }
 function taxiYo(id) {
-  modal(`<h2>La entrego yo</h2><p>Se añade también a tu planning de entregas.</p><div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("yd", F.laborableSiguiente(F.hoy()))}</div><div style="flex:1"><label>Hora</label>${horaSel("yh", "10:00")}</div></div>${btns("Guardar", "guardarTaxiYo")}`); S._tid = id;
+  const c = S.cache.taxi.L.find(x => x.id === id);
+  modal(`<h2>Lo entrego yo</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}. Entra en tu Planning Entregas como una entrega normal.${c.fin_at ? " Como ya está lavado, el día anterior saldrá como SOLO REPASAR." : ""}</p>
+  <div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("yd", c.entrega_fecha || F.laborableSiguiente(F.hoy()))}</div><div style="flex:1"><label>Hora</label>${horaSel("yh", c.entrega_hora || "10:00")}</div></div>${mismoDia}
+  <div class="note" id="yp" style="margin-bottom:10px"></div>
+  ${c.entrega_fecha ? `<button class="btn grey" style="width:100%;margin-bottom:8px" data-a="taxiSinCita">Quitar la cita</button>` : ""}${btns("Guardar", "guardarTaxiYo")}`, true); S._tid = id; avisoPrep("yd", "yp");
 }
 
 // ----- Homologaciones de bola de remolque -----
@@ -1187,7 +1203,7 @@ async function webHomo() {
 
 // ----- Historial (web) -----
 // ----- Registro de cambios (lo escribe la base de datos sola) -----
-const CAMPOS = { cliente: "Cliente", modelo: "Modelo", bastidor: "Bastidor", matricula: "Matrícula", or_num: "Nº OR", comercial: "Comercial", motor: "Motor", motor_ok: "Motor comprobado", renting: "Renting", paquete_postal: "Paquete postal", accesorios: "Accesorios", marcacar: "Marcacar", notas: "Observaciones", prep_dia: "Día de preparación", entrega_fecha: "Día de entrega", entrega_hora: "Hora de entrega", telefono: "Teléfono", repaso_de: "Solo repasar", bola_homologar: "Homologar bola", taxi_cierre: "Taxi: cierre", taxi_or: "Taxi: OR", taxi_docu: "Taxi: docu", taxi_toma: "Taxi: toma taquimétrica", entregado: "Taxi entregado", doc_or: "Documento OR", doc_permiso: "Documento permiso", fin_at: "Preparación terminada", fin_por: "Terminado por", wa_recordatorio: "WhatsApp recordatorio", wa_encuesta: "WhatsApp encuesta", tipo: "Tipo", manual: "Manual" };
+const CAMPOS = { cliente: "Cliente", modelo: "Modelo", bastidor: "Bastidor", matricula: "Matrícula", or_num: "Nº OR", comercial: "Comercial", motor: "Motor", motor_ok: "Motor comprobado", renting: "Renting", paquete_postal: "Paquete postal", accesorios: "Accesorios", marcacar: "Marcacar", notas: "Observaciones", prep_dia: "Día de preparación", entrega_fecha: "Día de entrega", entrega_hora: "Hora de entrega", telefono: "Teléfono", repaso_de: "Solo repasar", bola_homologar: "Homologar bola", taxi_cierre: "Taxi: cierre", taxi_or: "Taxi: OR", taxi_docu: "Taxi: docu", taxi_toma: "Taxi: toma taquimétrica", entregado: "Taxi entregado", taxi_malaver: "Taxi llevado a Malaver", taxi_vuelta: "Taxi vuelto a la tienda", doc_or: "Documento OR", doc_permiso: "Documento permiso", fin_at: "Preparación terminada", fin_por: "Terminado por", wa_recordatorio: "WhatsApp recordatorio", wa_encuesta: "WhatsApp encuesta", tipo: "Tipo", manual: "Manual" };
 const valorCambio = (campo, v) => { if (v == null || v === "") return "—"; if (v === "true") return "Sí"; if (v === "false") return "No";
   if (campo === "fin_por" || campo === "creado_por") return P(v).nombre || v; if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return F.fechaHoraDe(v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return F.corta(v);
   if (campo === "comercial") return COMERCIALES[v] || v; if (/^doc_/.test(campo)) return "subido"; if (v.startsWith("[")) { try { return JSON.parse(v).join("; ") || "—"; } catch (e) {} } return v; };
@@ -1335,7 +1351,21 @@ const A = {
   wa: e => abrirWA(+e.dataset.id, e.dataset.t), copiarImg: e => copiarImg(e.dataset.m),
   guardarTel: async () => { const v = $("#nt").value.replace(/\s/g, ""); if (!movil(v)) return toast("Debe ser un móvil (6 o 7)"); await intento(() => db.cambiarCoche(S._wid, { telefono: v })); cerrar(); await render(); },
   taxiNuevo, guardarTaxi, taxiYo: e => taxiYo(+e.dataset.id),
-  guardarTaxiYo: async () => { await intento(() => db.cambiarCoche(S._tid, { entrega_fecha: $("#yd").value, entrega_hora: $("#yh").value })); cerrar(); render(); },
+  guardarTaxiYo: async () => { const c = S.cache.taxi.L.find(x => x.id === S._tid), f = $("#yd").value;
+    const p = { entrega_fecha: f, entrega_hora: $("#yh").value, prep_dia: prepPara(f, $("#same").checked) };
+    if (c.fin_at && !c.repaso_de) Object.assign(p, { repaso_de: c.prep_dia, fin_at: null, fin_por: null });
+    if (c.taxi_malaver && !c.taxi_vuelta) p.taxi_vuelta = F.hoy();
+    await intento(async () => { await db.cambiarCoche(S._tid, p); cerrar(); toast(`Cita el ${F.corta(f)}${p.repaso_de ? " · el día anterior SOLO REPASAR" : ""}`); render(); }); },
+  taxiSinCita: async () => { await intento(async () => { await db.cambiarCoche(S._tid, { entrega_fecha: null, entrega_hora: null }); cerrar(); render(); }); },
+  taxiDia: e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); S._tid = c.id;
+    modal(`<h2>Día de lavado</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}</p><label>Día</label>${diaSel("tdd", c.prep_dia && c.prep_dia >= F.hoy() ? c.prep_dia : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy()))}
+    <label>Observaciones para los chicos (opcional)</label><input id="tdn" value="${esc(c.notas || "")}" placeholder="HACER 1º…"><div class="note" id="tdp" style="margin-bottom:10px"></div>
+    ${c.prep_dia ? `<button class="btn grey" style="width:100%;margin-bottom:8px" data-a="taxiSinDia">Quitar del lavadero</button>` : ""}${btns("Guardar", "guardarTaxiDia")}`); avisoPrep("tdd", "tdp"); },
+  guardarTaxiDia: async () => { const d = $("#tdd").value; await intento(async () => { await db.cambiarCoche(S._tid, { prep_dia: d, notas: $("#tdn").value.trim() || null }); cerrar(); toast(`Al lavadero el ${F.diaSemana(d).toLowerCase()} ${F.corta(d)}`); render(); }); },
+  taxiSinDia: async () => { await intento(async () => { await db.cambiarCoche(S._tid, { prep_dia: null }); cerrar(); toast("Quitado del lavadero"); render(); }); },
+  taxiMalaver: async e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); if (!c.fin_at && !confirmar("Aún no está marcado como lavado. ¿Llevado a Malaver igualmente?")) return;
+    await intento(async () => { await db.cambiarCoche(c.id, { taxi_malaver: F.hoy() }); toast("En Malaver rotulando"); render(); }); },
+  taxiVuelta: async e => { await intento(async () => { await db.cambiarCoche(+e.dataset.id, { taxi_vuelta: F.hoy() }); toast("De vuelta en la tienda · dale cita cuando quedes con el cliente"); render(); }); },
   taxiChk: async e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id), k = e.dataset.k, v = c && c[k];
     if (v && !confirmar("¿Desmarcar?")) return; await intento(() => db.cambiarCoche(+e.dataset.id, { [k]: v ? (k === "taxi_toma" ? null : false) : (k === "taxi_toma" ? F.hoy() : true) })); render(); },
   taxiEnt: () => { S.taxiEnt = !S.taxiEnt; render(); },
@@ -1343,11 +1373,12 @@ const A = {
     modal(`<h2>Editar taxi</h2><div class="two"><div style="flex:1"><label>Cliente</label><input id="tc" value="${esc(c.cliente)}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("tm", c.modelo)}</div></div>
     <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="tb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="tmat" value="${esc(c.matricula || "")}"></div></div>
     <div class="two"><div style="flex:1"><label>Día de preparación</label><input type="date" id="td" value="${esc(c.prep_dia || "")}"></div><div style="flex:1"><label>Nº OR</label><input id="tor" value="${esc(c.or_num || "")}"></div></div>
+    <div class="two"><div style="flex:1"><label>Llevado a Malaver</label><input type="date" id="tmal" value="${esc(c.taxi_malaver || "")}"></div><div style="flex:1"><label>Vuelto a la tienda</label><input type="date" id="tvue" value="${esc(c.taxi_vuelta || "")}"></div></div>
     <label>Observaciones · las ven los chicos</label><input id="tno" value="${esc(c.notas || "")}">
     <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div><button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
     <div class="two"><button class="btn grey" data-a="borrarCoche" data-id="${c.id}">Borrar taxi</button><button class="btn redf" data-a="guardarTaxiEd">Guardar</button></div>`, true); },
   guardarTaxiEd: async () => { const c = S.cache.taxi.L.find(x => x.id === S._tid);
-    const p = leerExtras(c, { cliente: $("#tc").value.trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#tmat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#td").value || null, or_num: $("#tor").value.trim() || null, notas: $("#tno").value.trim() || null });
+    const p = leerExtras(c, { cliente: $("#tc").value.trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#tmat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#td").value || null, or_num: $("#tor").value.trim() || null, notas: $("#tno").value.trim() || null, taxi_malaver: $("#tmal").value || null, taxi_vuelta: $("#tvue").value || null });
     await intento(async () => { await db.cambiarCoche(c.id, p); cerrar(); toast("Taxi guardado"); render(); }); },
   finToggle: async e => { const c = await db.coche(+e.dataset.id);
     if (c.fin_at && !confirmar("¿Reabrir? Los chicos lo verán otra vez como pendiente de terminar.")) return;
