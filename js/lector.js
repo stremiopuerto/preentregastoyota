@@ -99,6 +99,7 @@ export async function pintarPDF(url, cont) {
 // ---------- Reconocer qué es cada documento ----------
 export function tipoDocumento(texto) {
   const t = texto.toUpperCase();
+  if (/INFORME DE LA VENTA V\.?N/.test(t) && /CLIENTE/.test(t)) return "cierre";
   if (/AUTORIZACI[OÓ]N PROVISIONAL DE CIRCULACI|PERMISO DE CIRCULACI/.test(t) && /BASTIDOR/.test(t)) return "permiso";
   if (/TDN-?\s?\d{2}/.test(t) || /N[°º?O]?\s*BASTIDOR/.test(t)) return "or";
   return "otro";
@@ -272,4 +273,20 @@ export async function paginasEnBlanco(bytes) {
     if (tinta / (c.width * c.height) < 0.003) blancas.push(n - 1);
   }
   return blancas;
+}
+
+// Cierre económico de taxi (Informe de la venta V.N.): cliente, modelo, bastidor y fecha
+export function leerCierre(texto) {
+  const lin = texto.split("\n").map(l => l.trim()), g = re => ((texto.match(re) || [])[1] || "").trim();
+  const cliente = g(/CLIENTE\s+(.+?)\s{2,}C\.P\./).replace(/\s+/g, " ").toUpperCase();
+  const f = g(/FECHA\s+(\d{2})-(\d{2})-(\d{2})/) && texto.match(/FECHA\s+(\d{2})-(\d{2})-(\d{2})/);
+  const fecha = f ? `20${f[3]}-${f[2]}-${f[1]}` : "";
+  const iM = lin.findIndex(l => /^MODELO\b/.test(l) && /BASTIDOR/.test(l)), lm = iM >= 0 ? lin[iM + 1] || "" : "";
+  const modeloTxt = lm.replace(/\b[A-HJ-NPR-Z0-9]{17}\b/, "").trim();
+  const vin = (lm.match(/\b([A-HJ-NPR-Z0-9]{17})\b/) || [])[1] || (texto.split(/ORDEN TALLER/)[0].match(/\b([A-HJ-NPR-Z0-9]{17})\b/) || [])[1] || "";
+  const u = modeloTxt.toUpperCase();
+  const modelo = /BZ4X/.test(u) ? "bZ4X" : /COROLLA\s+(SD|SEDAN)/.test(u) ? "Corolla Sedan" : /COROLLA\s+(TS|TOURING)/.test(u) ? "Corolla Touring Sports" : /COROLLA\s+CROSS/.test(u) ? "Corolla Cross"
+    : /C-?HR\+/.test(u) ? "C-HR+" : /C-?HR/.test(u) ? "C-HR" : /YARIS\s+CROSS/.test(u) ? "Yaris Cross" : /YARIS/.test(u) ? "Yaris" : /PROACE\s+CITY/.test(u) ? "Proace City" : /PROACE/.test(u) ? "Proace" : /RAV/.test(u) ? "RAV4" : /COROLLA/.test(u) ? "Corolla" : modeloTxt.split(" - ")[0];
+  const motor = /BZ4X|KWH|ELECTRIC|BEV/.test(u) ? "electrico" : /PLUG|PHEV/.test(u) ? "enchufable" : "normal";
+  return { cliente, fecha, modelo, modeloTxt, bastidor: vin, motor };
 }

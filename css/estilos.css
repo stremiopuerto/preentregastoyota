@@ -629,3 +629,4 @@ button.tick{border:0;background:none;cursor:pointer;font-size:15px;padding:2px 6
 .linkb{background:none;border:0;color:var(--blue,#1f4fa8);text-decoration:underline;cursor:pointer;padding:6px 0;font-size:13px;display:block}
 .mut{color:var(--mut)}
 td.tdest{white-space:normal;min-width:260px}td.tdest>*{margin:2px 0}
+.sheet{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}

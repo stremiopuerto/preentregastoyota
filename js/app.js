@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -698,6 +698,7 @@ async function procesarArchivos(lista) {
     if (/Informe de conformidad/i.test(txt)) { hechos.push(await guardarConformidad(txt, r.buffer, f.name)); continue; }
     if (/INSPECCIONES T[EÉ]CNICAS/i.test(txt) && /\bD\.2\b/.test(txt)) { hechos.push(await guardarFicha(txt, r.buffer)); continue; }
     let tipo = tipoDocumento(txt);
+    if (tipo === "cierre") { hechos.push(await guardarCierre(leerCierre(txt))); continue; }
     if (tipo === "otro") tipo = /permiso|circulaci/i.test(f.name) ? "permiso" : await preguntarTipo(f.name);
     if (!tipo) { hechos.push({ ok: false, nombre: f.name, txt: "Descartado" }); continue; }
     const datos = tipo === "or" ? leerOR(r.paginas) : leerPermiso(txt);
@@ -709,7 +710,7 @@ async function procesarArchivos(lista) {
   if (hechos.length) modal(`<h2>Documentos procesados</h2>${hechos.map(h => `<div class="resu ${h.ok === false ? "ko" : ""}"><b>${h.ok === false ? "✕" : "✓"} ${esc(h.titulo || h.nombre)}</b><span>${esc(h.txt)}</span></div>`).join("")}
     <button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`);
   else cerrar();
-  if (hechos.some(h => h.nuevo) && S.wview === "plan") S.wview = "band";
+  if (hechos.some(h => h.nuevo) && S.wview === "plan") S.wview = hechos.every(h => /^Taxi/.test(h.titulo || "")) ? "taxi" : "band";
   render();
 }
 async function guardarConformidad(txt, buffer, nombre) {
@@ -720,6 +721,19 @@ async function guardarConformidad(txt, buffer, nombre) {
   if (!c.bola_homologar) await db.cambiarCoche(c.id, { bola_homologar: true });
   await guardarHomo(c.id, { docs: { ...(homo(c.id).docs || {}), conf: path }, conformidad: num });
   return { titulo: "Certificado de conformidad " + num, txt: `Guardado en la homologación de ${c.cliente} (${c.matricula || c.chasis6})` };
+}
+// Cierre económico → taxi (el PDF no se guarda: lleva precios y márgenes; solo se apuntan los datos del coche)
+async function guardarCierre(d) {
+  if (!d.cliente) return { ok: false, titulo: "Cierre económico", txt: "No he podido leer el cliente. Dalo de alta con «+ Nuevo taxi»." };
+  let ex = d.bastidor ? (await db.cochePorChasis(d.bastidor.slice(-6))).find(x => !x.bastidor || x.bastidor === d.bastidor) : null;
+  if (!ex) { const ape = d.cliente.split(" ").filter(w => w.length > 3).slice(-2); const cand = ape.length ? await db.buscarNombre(ape[0]) : [];
+    ex = cand.find(x => x.tipo === "taxi" && !x.entregado && mismoCliente(x.cliente, d.cliente) && (!x.bastidor || !d.bastidor || x.bastidor === d.bastidor)); }
+  const o = { tipo: "taxi", taxi_cierre: true, comercial: "MALAVER" };
+  if (!ex) { await db.crearCoche({ ...o, cliente: d.cliente, modelo: d.modelo, motor: d.motor, motor_ok: true, bastidor: d.bastidor || null });
+    return { titulo: `Taxi · ${d.cliente}`, txt: `${d.modelo}${d.bastidor ? " · " + d.bastidor.slice(-6) : " · sin bastidor en el cierre"} · añadido a Taxis. Ponle día de lavado cuando quieras.`, nuevo: true }; }
+  if (!ex.bastidor && d.bastidor) o.bastidor = d.bastidor; if (!ex.modelo) o.modelo = d.modelo;
+  await db.cambiarCoche(ex.id, o);
+  return { titulo: `Taxi · ${ex.cliente}`, txt: ex.tipo === "taxi" && ex.taxi_cierre ? "Ya estaba en Taxis (no lo duplico)" : "Ya existía (por la OR): marcado como taxi con cierre ✓" };
 }
 async function guardarFicha(txt, buffer) {
   const vin = (txt.match(/\bE\s+([A-HJ-NPR-Z0-9]{17})\b/) || [])[1] || buscarBastidor(txt), mat = (txt.match(/\b(\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3})\b/) || [])[1];
@@ -935,6 +949,7 @@ async function webTaxis() {
   const cuerpo = grupos.map(g => { const G = L.filter(c => etapaTaxi(c) === g).sort((a, b) => (a.prep_dia || a.creado_at || "").localeCompare(b.prep_dia || b.creado_at || "")); if (!G.length) return "";
     return `<div class="sec">${ETAPAS_TAXI[g][0]} · ${G.length}${ETAPAS_TAXI[g][1] ? ` <small style="text-transform:none;font-weight:500">— ${ETAPAS_TAXI[g][1]}</small>` : ""}</div><div class="day"><table>${cab}${G.map(fila).join("")}</table></div>`; }).join("");
   return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a taxis en curso" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
+  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí los CIERRES ECONÓMICOS</b> · arrástralos o pulsa (varios a la vez) · también vale la OR de Laura<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
   ${nt && !ent ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
   ${cuerpo || `<div class="empty"><b>${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</b></div>`}`;
 }
