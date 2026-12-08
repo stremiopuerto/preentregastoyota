@@ -353,7 +353,7 @@ async function webPlan() {
       return (bl ? `<tr class="bloqojo"><td colspan="11">Ojo: hora bloqueada (${esc(bl.motivo)}) y hay cita</td></tr>` : "") + xs.map(c => fila(c, (pm ? "pm" : "am") + (z++ % 2 ? "2" : "1"))).join(""); }).join(""); };
   const tabla = `<table><tr><th>Hora</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Vendedor</th><th>Seguro</th><th>Observaciones</th><th>Preparación</th><th>Documentos</th><th></th></tr>${turno("MAÑANA")}${turno("TARDE")}</table>`;
   const expoHTML = EX.map(c => { const [e, cls] = estado(c, T, PDa); return `<div class="expofila"><b>REPASAR EXPOSICIÓN</b><span>${TAREAS_EXPO.join(" · ")}</span><span class="badge ${cls}">${e}${c.fin_at ? " · " + esc(P(c.fin_por).iniciales) + " " + F.horaDe(c.fin_at) : ""}</span>${edit ? `<button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button>` : ""}</div>`; }).join("");
-  const seHTML = SE.map(c => { const [e, cls] = estado(c, T, PDa); return `<div class="expofila sinf"><b>${esc(c.tipo.toUpperCase())} · SIN ENTREGA</b><span>${esc(c.modelo)} · Bastidor <b>${esc(c.chasis6 || "—")}</b>${c.matricula ? " · " + esc(c.matricula) : ""}${c.notas ? " · " + esc(c.notas) : ""}</span>${campaBadge(c)}<span class="badge ${cls}">${e}</span>${edit ? `<button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button>` : ""}</div>`; }).join("");
+  const seHTML = SE.map(c => sinEntFila(c, T, PDa, false, edit)).join("");
   if (innerWidth < 760) {   // móvil: fichas pequeñas
     const ficha = c => `<div class="fm"><div class="fm1"><b>${esc(c.entrega_hora || "")}h</b><span>${esc(c.modelo)}</span>${motorBadge(c)}${edit ? lapiz("editar", c.id) : ""}</div>
       <div class="fmc">${esc(c.cliente)}</div>
@@ -490,6 +490,7 @@ function posiblesDuplicados(L) {
 async function webBandeja() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
   const L = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)).sort((a, b) => b.id - a.id);
+  const SE = L0.filter(c => sinEnt(c) && (!c.fin_at || c.prep_dia >= F.sumar(F.hoy(), -7))).sort((a, b) => (a.prep_dia || "").localeCompare(b.prep_dia || ""));
   const T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id));
   const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ✓ ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<span class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}">${progreso(c, T).d ? "Preparando" : "Se prepara"} ${F.corta(c.prep_dia).slice(0, 5)}</span>` : `<button class="ghost prepb" data-a="prepararYa" data-id="${c.id}">Preparar ya</button>`;
   const k = campa();
@@ -497,6 +498,9 @@ async function webBandeja() {
   S.cache.band = { L };
   const dups = posiblesDuplicados(L);
   const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
+  const TS = await db.tareas(SE.map(c => c.id)), PDs = (await db.pendientes()).filter(p => !p.cerrado);
+  const seccionSE = SE.length ? `<div class="sec" style="margin-top:22px">Preparar sin entrega (demo, expo, sustitutivo)</div>${SE.map(c => sinEntFila(c, TS, PDs, true)).join("")}` : "";
+  S._seccionSE = seccionSE;
   return `<div class="top"><h1>Citas pendientes</h1><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
   ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
   ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
@@ -504,7 +508,7 @@ async function webBandeja() {
   ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>Tipo</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th>Lavado</th><th></th></tr>
   ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(c.chasis6 || "—")}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
   <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
-  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Borrar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
+  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Borrar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}${seccionSE}`;
 }
 function editarDatos(id) {
   const c = S.cache.band.L.find(x => x.id === id);
@@ -583,6 +587,25 @@ async function subirManuales(fs) {
 async function verFirma() { const f = await firmaBytes(); if (!f) return; const u = URL.createObjectURL(new Blob([f.bytes], { type: "image/png" }));
   modal(`<h2>Firma y sello</h2><p>Así saldrá en el certificado (fondo transparente).</p><div style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;text-align:center"><img src="${u}" style="max-width:100%;max-height:260px"></div><button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`); }
 // ----- Preparar un coche que no se entrega (demo, expo, sustitutivo) -----
+function sinEntFila(c, T, PDa, conDia, edit = esAdmin()) {
+  const [e, cls] = estado(c, T, PDa);
+  return `<div class="expofila sinf"><b>${esc(c.tipo.toUpperCase())} · SIN ENTREGA</b><span>${conDia && c.prep_dia ? `<b>${F.diaSemana(c.prep_dia).slice(0, 3)} ${F.corta(c.prep_dia).slice(0, 5)}</b> · ` : ""}${esc(c.modelo)} · Bastidor <b>${esc(c.chasis6 || "—")}</b>${c.matricula ? " · " + esc(c.matricula) : ""}${c.notas ? ` · <i>${esc(c.notas)}</i>` : ""}</span>${campaBadge(c)}<span class="badge ${cls}">${e}</span>${edit ? `${lapiz("editarSE", c.id, "Cambiar día, datos u observaciones")}` : ""}</div>`;
+}
+async function editarSE(id) {
+  const c = await db.coche(id);
+  modal(`<h2>Preparar sin entrega</h2><p>${esc(c.modelo)}${c.bastidor ? " · " + esc(c.bastidor) : ""}</p>
+  <div class="two"><div style="flex:1"><label>Para</label><select id="set">${[["demo", "Demo"], ["expo", "Exposición"], ["sustitutivo", "Sustitutivo"]].map(([k, t]) => `<option value="${k}" ${k === c.tipo ? "selected" : ""}>${t}</option>`).join("")}</select></div><div style="flex:1"><label>Lo pide</label>${comSel("sev", c.comercial)}</div></div>
+  <div class="two"><div style="flex:1"><label>Modelo</label>${modeloIn("sem", c.modelo)}</div><div style="flex:1"><label>Motor</label>${motorSel("semo", c.motor)}</div></div>
+  <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="seb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="semat" value="${esc(c.matricula || "")}"></div></div>
+  <label>Día de preparación</label>${diaSel("sed", c.prep_dia || F.hoy())}
+  <label>Observaciones (las ven los chicos)</label><input id="seno" value="${esc(c.notas || "")}">
+  <div class="two" style="margin-top:12px"><button class="btn grey" data-a="borrarCoche" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarSE" data-id="${id}">Guardar</button></div>`, true);
+}
+async function guardarSE(id) {
+  const tipo = $("#set").value, p = { tipo, cliente: tipo.toUpperCase() + " · SIN ENTREGA", comercial: $("#sev").value || null, modelo: $("#sem").value.trim(), motor: $("#semo").value,
+    bastidor: $("#seb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#semat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#sed").value, notas: $("#seno").value.trim() || null };
+  await intento(async () => { await db.cambiarCoche(id, p); cerrar(); toast("Guardado"); render(); });
+}
 function sinEntrega() {
   const d0 = F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
   modal(`<h2>Preparar sin entrega</h2><p>Demo, exposición o sustitutivo: los chicos lo preparan con el checklist completo, pero no entra en el planning de entregas ni en Citas pendientes.</p>
@@ -961,6 +984,15 @@ async function firmaBytes() {
   try { const b = await bytesDoc(p), im = await createImageBitmap(new Blob([b])); S._firma = { p, b: { bytes: b, w: im.width, h: im.height } }; return S._firma.b; } catch (e) { console.error(e); return null; }
 }
 // Párrafos del certificado (los usan el PDF y el Word)
+// En OBSERVACIONES van en negrita los datos que cambian de una bola a otra
+const negritaBola = t => t
+  .replace(/(fabricad[oa]s? por )([^,]+)/g, "$1**$2**")
+  .replace(/(referencia (?:original TOYOTA )?)((?:AIM )?[A-Z0-9][A-Z0-9 \-]*[0-9])/g, "$1**$2**")
+  .replace(/(clase )([A-Z0-9\-]+)/g, "$1**$2**")
+  .replace(/(tipo )([0-9][A-Z0-9]*)/g, "$1**$2**")
+  .replace(/(homologación )([Ee]\d+\*[0-9A-Z\-]+\*[0-9]+)/g, "$1**$2**")
+  .replace(/(Carga vertical máxima: )([0-9]+ ?kg)/g, "$1**$2**")
+  .replace(/(Código de Reforma: )([0-9.]+)/g, "$1**$2**");
 function parrafosCert(d, bola) {
   const runs = (plantilla, vals = {}) => plantilla.split(/\*\*(.+?)\*\*/).map((t, i) => ({ t: t.replace(/\{(\w+)\}/g, (_, k) => vals[k] || ""), b: i % 2 === 1 })).filter(r => r.t);
   const P = [];
@@ -970,11 +1002,11 @@ function parrafosCert(d, bola) {
   P.push({ r: runs(CERT_TALLER.certifica, d), al: "just", after: 6 });
   CERT_TALLER.puntos.forEach(t => P.push({ r: runs(t), al: "just", vineta: true, after: 3 }));
   P.push({ r: runs(CERT_TALLER.observaciones), al: "left", before: 12, after: 6 });
-  P.push({ r: [{ t: bola.texto, b: false }], al: "just", after: 8 });
-  P.push({ r: [{ t: bola.nota, b: false }], al: "just", after: 12 });
+  P.push({ r: runs(negritaBola(bola.texto)), al: "just", after: 8 });
+  P.push({ r: runs(negritaBola(bola.nota)), al: "just", after: 12 });
   P.push({ r: runs(CERT_TALLER.garantia), al: "just", after: 22 });
-  P.push({ r: [{ t: `Camas a ${fechaLarga(d.fecha)}`, b: false }], al: "right", after: 16 });
-  CERT_TALLER.firma.forEach((t, i) => P.push({ r: runs(t), al: "left", firma: i === 0 }));
+  P.push({ r: [{ t: `Camas a ${fechaLarga(d.fecha)}`, b: false }], al: "right", after: 0 });
+  CERT_TALLER.firma.forEach((t, i) => P.push({ r: runs(t), al: "left", firma: i === 0 }));   // la firma y el sello van en el hueco, encima de «Firma y sello»
   return P;
 }
 const FIRMA_MAX = { w: 190, h: 95 };            // tamaño máximo de firma+sello en el papel (puntos)
@@ -982,9 +1014,10 @@ const medidaFirma = f => { const k = Math.min(FIRMA_MAX.w / f.w, FIRMA_MAX.h / f
 async function pdfCert(P, firma) {
   const { PDFDocument, StandardFonts, rgb } = await pdfLib(), doc = await PDFDocument.create(); let pag = doc.addPage([595, 842]);
   const fn = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold), img = firma ? await doc.embedPng(firma.bytes) : null;
-  const X = 70, W = 595 - 140, SZ = 10.5; let y = 775;
+  const X = 70, W = 595 - 140, SZ = 10.5; let y = 800;
   for (const p of P) {
     const sz = p.sz || SZ, ind = p.vineta ? 18 : 0, ancho = W - ind; y -= p.before || 0;
+    if (p.firma) { const alto = img ? medidaFirma(firma).h : 0; y -= Math.max(95, alto + 20); if (img) { const m = medidaFirma(firma); pag.drawImage(img, { x: X, y: y + sz * 1.2, width: m.w, height: m.h }); } }
     // palabras (una palabra puede tener trozos en negrita y sin negrita, p. ej. "TOYOTA,")
     const pal = []; let cur = null;
     p.r.forEach(r => r.t.split(/(\s+)/).forEach(t => { if (!t) return; if (/^\s+$/.test(t)) { cur = null; return; }
@@ -995,7 +1028,7 @@ async function pdfCert(P, firma) {
     pal.forEach(o => { if (ln.length && cw + sp + o.ww > ancho) { lineas.push(ln); ln = []; cw = 0; } cw += (ln.length ? sp : 0) + o.ww; ln.push(o); });
     if (ln.length) lineas.push(ln);
     lineas.forEach((ln, li) => {
-      if (y < 60) { pag = doc.addPage([595, 842]); y = 790; }
+      if (y < 34) { pag = doc.addPage([595, 842]); y = 800; }
       const natural = ln.reduce((a, o) => a + o.ww, 0), total = natural + sp * (ln.length - 1);
       const justo = p.al === "just" && li < lineas.length - 1 && ln.length > 1, hueco = justo ? (ancho - natural) / (ln.length - 1) : sp;
       let x = p.al === "center" ? (595 - total) / 2 : p.al === "right" ? X + W - total : X + ind;
@@ -1004,7 +1037,6 @@ async function pdfCert(P, firma) {
       y -= sz * 1.42;
     });
     y -= p.after || 0;
-    if (p.firma) { if (img) { const m = medidaFirma(firma); pag.drawImage(img, { x: X, y: y - m.h + 4, width: m.w, height: m.h }); y -= m.h + 2; } else y -= 60; }
   }
   return await doc.save();
 }
@@ -1030,12 +1062,12 @@ async function docxCert(P, firma) {
   const run = (r, sz) => `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${r.b ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sz * 2)}"/></w:rPr><w:t xml:space="preserve">${x(r.t)}</w:t></w:r>`;
   const EMU = 12700; let imgXML = "";
   if (firma) { const m = medidaFirma(firma), cx = Math.round(m.w * EMU), cy = Math.round(m.h * EMU);
-    imgXML = `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Firma y sello"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="firma.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdFirma"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; }
+    imgXML = `<w:p><w:pPr><w:spacing w:before="400" w:after="0"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Firma y sello"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="firma.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdFirma"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; }
   const cuerpo = P.map(p => { const sz = p.sz || 10.5;
     const pp = `<w:pPr><w:jc w:val="${JC[p.al]}"/><w:spacing w:before="${Math.round((p.before || 0) * 20)}" w:after="${Math.round((p.after || 0) * 20)}" w:line="300" w:lineRule="auto"/>${p.vineta ? '<w:ind w:left="567" w:hanging="283"/>' : ""}</w:pPr>`;
     const runs = (p.vineta ? [{ t: "-\t", b: false }] : []).concat(p.r).map(r => run(r, sz)).join("");
-    return `<w:p>${pp}${runs}</w:p>` + (p.firma ? (imgXML || `<w:p><w:pPr><w:spacing w:before="0" w:after="1100"/></w:pPr></w:p>`) : ""); }).join("");
-  const docXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${cuerpo}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1400" w:bottom="1134" w:left="1400" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+    return (p.firma ? (imgXML || `<w:p><w:pPr><w:spacing w:before="0" w:after="1900"/></w:pPr></w:p>`) : "") + `<w:p>${pp}${runs}</w:p>`; }).join("");
+  const docXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${cuerpo}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="850" w:right="1400" w:bottom="680" w:left="1400" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   const files = [
     { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>` },
@@ -1212,7 +1244,7 @@ const A = {
     modal(`<h2>Mandar a preparar</h2><p>Los chicos lo lavan y preparan, pero sigue pendiente de cita. Cuando lo cites, saldrá como SOLO REPASAR.</p><label>Día de preparación</label>${diaSel("pyd", d0)}${btns("Mandar a preparar", "guardarPrepararYa")}`); S._pyid = id; },
   guardarPrepararYa: async () => { const d = $("#pyd").value; await intento(async () => { await db.cambiarCoche(S._pyid, { prep_dia: d }); cerrar(); toast(`Mandado a preparar el ${F.diaSemana(d).toLowerCase()} ${F.corta(d)}`); render(); }); },
   borrarCoche: async e => { if (!confirmar("¿BORRAR este coche por completo? Desaparece de todas partes con sus tareas. Si solo quieres quitar la cita, usa el lápiz → Quitar del planning.")) return; await intento(() => db.borrarCoche(+e.dataset.id)); cerrar(); render(); },
-  manual: entregaManual, guardarManual, sinEntrega, guardarSinEntrega, citar: e => citar(+e.dataset.id), guardarCitar,
+  manual: entregaManual, guardarManual, sinEntrega, guardarSinEntrega, editarSE: e => editarSE(+e.dataset.id), guardarSE: e => guardarSE(+e.dataset.id), citar: e => citar(+e.dataset.id), guardarCitar,
   editarDatos: e => editarDatos(+e.dataset.id), guardarDatos: e => guardarDatos(+e.dataset.id), unir: e => unir(+e.dataset.id, +e.dataset.b),
   instalar: async () => { if (!S._instalar) return; S._instalar.prompt(); await S._instalar.userChoice; S._instalar = null; render(); },
   bola: async e => { const si = e.dataset.v === "1"; await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: si })); toast(si ? "Añadido a Homologaciones" : "Sin homologación"); render(); },
