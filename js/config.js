@@ -79,11 +79,13 @@ export const BOLAS = [
   { ref: "PW962-0H005", modelo: /AYGO/i, clase: "Portabicicletas (no remolca)", aim: "AIM 006 623-4",
     texto: "Instalación de soporte portabicicletas comercializados por TOYOTA, con referencia PW962-0H005, incluido en la homologación de tipo del vehículo. Dispositivo no apto para remolcar (Instala etiqueta identificativa en portón trasero). Carga vertical máxima: 50kg. Tipificada con el Código de Reforma: 8.52" }
 ].map(b => ({ ...b, nota: NOTA(b.aim) }));
+// Textos del certificado de taller. Lo que va entre **dos asteriscos** sale en negrita.
 export const CERT_TALLER = {
   cabecera: ["MANUAL DE REFORMAS EN VEHÍCULOS", "ANEXO III del R.D. 866/2010", "MODELO CERTIFICADO DEL TALLER"],
-  intro: "D. Mario Gregorio de Tejada Muñoz, expresamente autorizado por la Empresa: Nimo Gordillo Aljarafe S.L., domicilio en Camas (41900), provincia de Sevilla, Avd. Extremadura nº 5 y 7, con teléfono 955982215 y dedicada a la actividad de Reparación de vehículos (Mecánica), con n.º de registro industrial SE 41038894 y n.º de registro especial (1) 2653",
-  certifica: "Que la mencionada empresa ha realizado la/s reforma/s, y asume la responsabilidad de la ejecución, sobre el vehículo marca TOYOTA, tipo {tipo}, variante {variante}, con contraseña de homologación {contrasena} y denominación comercial {denominacion}, matrícula {matricula} y n.º de bastidor {bastidor} de acuerdo con:",
+  intro: "**D. Mario Gregorio de Tejada Muñoz**, expresamente autorizado por la Empresa: **Nimo Gordillo Aljarafe S.L.**, domicilio en Camas (41900), provincia de Sevilla, Avd. Extremadura nº 5 y 7, con teléfono 955982215 y dedicada a la actividad de Reparación de vehículos (Mecánica), con n.º de registro industrial **SE 41038894** y n.º de registro especial (1) **2653**",
+  certifica: "Que la mencionada empresa ha realizado la/s reforma/s, y asume la responsabilidad de la ejecución, sobre el vehículo marca **TOYOTA**, tipo **{tipo}**, variante **{variante}**, con contraseña de homologación **{contrasena}** y denominación comercial **{denominacion}**, matrícula **{matricula}** y n.º de bastidor **{bastidor}** de acuerdo con:",
   puntos: ["La normativa vigente en materia de reformas de vehículos.", "Las normas del fabricante del vehículo aplicables a la/s reforma/s llevadas a cabo en dicho vehículo.", "El proyecto técnico de la/s reforma/s, adjunto al expediente."],
+  observaciones: "**OBSERVACIONES: (2)**",
   garantia: "Garantizando que se cumple lo previsto en el artículo 6 del Reglamento General de vehículos y, en su caso, en el artículo 9 del Real Decreto 1457/1986, de 10 de enero, por el que se regula la actividad industrial en talleres de vehículos automóviles, de equipos y sus componentes, modificado por 455/2010, de 16 de abril.",
-  firma: ["Firma y sello", "Fdo.: Mario Gregorio de Tejada Muñoz", "Responsable técnico"]
+  firma: ["**Firma y sello**", "Fdo.: **Mario Gregorio de Tejada Muñoz**", "Responsable técnico"]
 };

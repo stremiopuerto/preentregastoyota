@@ -567,6 +567,21 @@ async function guardarManual() {
   await intento(async () => { await db.crearCoche(o); cerrar(); S.pday = f; S.wview = "plan"; toast("Cita añadida"); render(); });
 }
 
+async function subirManuales(fs) {
+  const m = { ...(S.ajustes.manuales || {}) }, ok = [], ko = [];
+  for (const f of fs) {
+    toast(`Mirando ${f.name}…`); let ref = null; const num = t => t.replace(/[^0-9]/g, "");
+    const buscar = t => BOLAS.find(b => num(t).includes(num(b.aim)));
+    let b = buscar(f.name);
+    if (!b) try { const r = await leerPDF({ name: f.name, arrayBuffer: () => f.arrayBuffer() }, () => {}); b = buscar(r.paginas.join(" ").replace(/AIM\s*/gi, "\n").split("\n").map(l => l.slice(0, 14)).join(" ")) || BOLAS.find(x => r.paginas.join(" ").includes(x.ref)); } catch (e) { console.error(e); }
+    if (!b) { ko.push(f.name); continue; }
+    const path = `manuales/${b.ref}.pdf`; await db.subirDoc(path, f); m[b.ref] = path; ok.push(`${b.aim} (${b.ref})`);
+  }
+  await db.guardarAjuste("manuales", m); S.ajustes.manuales = m; render();
+  modal(`<h2>Manuales</h2>${ok.map(t => `<div class="resu"><b>✓ ${esc(t)}</b></div>`).join("")}${ko.map(t => `<div class="resu ko"><b>✕ ${esc(t)}</b><span>No sé de qué bola es. Súbelo en su fila.</span></div>`).join("")}<button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`);
+}
+async function verFirma() { const f = await firmaBytes(); if (!f) return; const u = URL.createObjectURL(new Blob([f.bytes], { type: "image/png" }));
+  modal(`<h2>Firma y sello</h2><p>Así saldrá en el certificado (fondo transparente).</p><div style="background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;text-align:center"><img src="${u}" style="max-width:100%;max-height:260px"></div><button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`); }
 // ----- Preparar un coche que no se entrega (demo, expo, sustitutivo) -----
 function sinEntrega() {
   const d0 = F.laborable(S.pday) && S.pday >= F.hoy() ? S.pday : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
@@ -635,6 +650,7 @@ async function procesarArchivos(lista) {
     try { r = await leerPDF(f, t => estado(i, t)); } catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo leer: " + e.message }); continue; }
     const txt = r.paginas.join("\n");
     if (/Informe de conformidad/i.test(txt)) { hechos.push(await guardarConformidad(txt, r.buffer, f.name)); continue; }
+    if (/INSPECCIONES T[EÉ]CNICAS/i.test(txt) && /\bD\.2\b/.test(txt)) { hechos.push(await guardarFicha(txt, r.buffer)); continue; }
     let tipo = tipoDocumento(txt);
     if (tipo === "otro") tipo = /permiso|circulaci/i.test(f.name) ? "permiso" : await preguntarTipo(f.name);
     if (!tipo) { hechos.push({ ok: false, nombre: f.name, txt: "Descartado" }); continue; }
@@ -658,6 +674,15 @@ async function guardarConformidad(txt, buffer, nombre) {
   if (!c.bola_homologar) await db.cambiarCoche(c.id, { bola_homologar: true });
   await guardarHomo(c.id, { docs: { ...(homo(c.id).docs || {}), conf: path }, conformidad: num });
   return { titulo: "Certificado de conformidad " + num, txt: `Guardado en la homologación de ${c.cliente} (${c.matricula || c.chasis6})` };
+}
+async function guardarFicha(txt, buffer) {
+  const vin = (txt.match(/\bE\s+([A-HJ-NPR-Z0-9]{17})\b/) || [])[1] || buscarBastidor(txt), mat = (txt.match(/\b(\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3})\b/) || [])[1];
+  let c = vin ? (await db.cochePorChasis(vin.slice(-6))).find(x => !x.bastidor || x.bastidor === vin) : null;
+  if (!c) return { ok: false, titulo: "Ficha técnica " + (mat || ""), txt: `No encuentro el coche con bastidor ${vin || "?"}. Sube antes su OR o su permiso.` };
+  const path = `coche_${c.id}/homo_ft.pdf`; await db.subirDoc(path, new Blob([buffer], { type: "application/pdf" }));
+  const cambio = {}; if (!c.bola_homologar) cambio.bola_homologar = true; if (!c.matricula && mat) cambio.matricula = mat; if (Object.keys(cambio).length) await db.cambiarCoche(c.id, cambio);
+  await guardarHomo(c.id, { docs: { ...(homo(c.id).docs || {}), ft: path }, completada: null });
+  return { titulo: "Ficha técnica " + (mat || c.matricula || ""), txt: `Guardada en la homologación de ${c.cliente}` };
 }
 function preguntarTipo(nombre) {
   return new Promise(res => {
@@ -718,6 +743,7 @@ async function revisar(tipo, d, r, fin) {
     if (tipo === "or") Object.assign(o, { or_num: v.x || null, comercial: v.comercial || null, tipo: v.tipo, accesorios: v.accesorios, marcacar: !!d.marcacar, telefono: v.telefono || null, manual: false });
     else o.matricula = v.x || null;
     if (tipo === "or" && o.tipo === "taxi") o.taxi_or = true;
+    if (tipo === "or" && (o.accesorios || []).some(a => /HOMOLOGA/i.test(a)) && ex?.bola_homologar !== false) o.bola_homologar = true;   // la OR ya lo dice: no se pregunta
     if (ex?.cliente && !/SIN CLIENTE/.test(ex.cliente) && (tipo === "permiso" || ex.doc_or)) o.cliente = ex.cliente;   // el nombre que ya tenía (el de la OR) se respeta
     const c = ex ? await db.cambiarCoche(ex.id, o) : await db.crearCoche(o);
     const blob = tipo === "or" ? await soloPagina(r.buffer, d.pagina || 0) : new Blob([r.buffer], { type: "application/pdf" });
@@ -869,7 +895,7 @@ function taxiYo(id) {
 
 // ----- Homologaciones de bola de remolque -----
 // Flujo: permiso + ficha técnica → PC FT.pdf → certificado de taller → solicitud → conformidad → imprimir todo
-const DOCS_HOMO = [["ft", "Ficha técnica"], ["cert", "Cert. taller firmado"], ["conf", "Cert. conformidad"]];
+const DOCS_HOMO = [["ft", "Ficha técnica"]];
 // Elige la bola por el modelo y lo que dice la OR (fija / desmontable)
 function elegirBola(c) {
   const h = homo(c.id); if (h.bola) return BOLAS.find(b => b.ref === h.bola);
@@ -881,45 +907,158 @@ function elegirBola(c) {
 const vehiculoHomo = c => VEHICULOS_HOMO.find(v => v.re.test(c.modelo || "")) || { denominacion: "TOYOTA " + (c.modelo || "").toUpperCase(), tipo: "", variante: "", contrasena: "" };
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const fechaLarga = iso => `${iso.slice(8, 10)} de ${MESES[+iso.slice(5, 7) - 1]} de ${iso.slice(0, 4)}`;
-async function datosPermiso(c) {          // tipo, variante y contraseña, si el permiso los trae en texto
-  if (!c.doc_permiso) return {};
-  try { const b = await bytesDoc(c.doc_permiso), r = await leerPDF({ name: "permiso.pdf", arrayBuffer: async () => b.buffer.slice(0) }, () => {}), t = r.paginas.join("\n");
-    const g = re => ((t.match(re) || [])[1] || "").trim();
-    return { contrasena: g(/\b([eE]\d{1,2}\*\d{4}\/\d+\*\d+\*\d+)/), variante: g(/Variante:?\s*([A-Z0-9()]+)/i), tipo: g(/\bTipo:?\s*([A-Z0-9]+\([A-Z,]+\))/) };
-  } catch (e) { return {}; }
+// Tipo, variante, contraseña y denominación: del permiso y de la ficha técnica (texto del PDF)
+async function textoDoc(path) {
+  const b = await bytesDoc(path), r = await leerPDF({ name: "d.pdf", arrayBuffer: async () => b.buffer.slice(0) }, () => {}); return r.paginas.join("\n");
 }
-async function generarCert(id) {
-  const c = await db.coche(id), v = vehiculoHomo(c), b = elegirBola(c);
-  toast("Leyendo el permiso…"); const p = await datosPermiso(c);
-  const ini = { tipo: p.tipo || v.tipo, variante: p.variante || v.variante, contrasena: p.contrasena || v.contrasena, denominacion: v.denominacion, matricula: c.matricula || "", bastidor: c.bastidor || "" };
-  const varios = BOLAS.filter(x => x.modelo.test(c.modelo || "")).length > 1;
-  modal(`<h2>Certificado de taller</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}. Revisa los datos y genera el PDF para imprimir, sellar y firmar.</p>
-  ${!p.contrasena ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>Tipo, variante y contraseña vienen del catálogo del modelo. Compruébalos con la ficha técnica (en Land Cruiser la contraseña puede acabar en *02 o *03).</span></div>` : ""}
-  ${varios && !homo(id).bola ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>Este modelo tiene varias bolas. He elegido <b>${esc(b ? b.clase : "—")}</b> por lo que dice la OR; cámbiala si no es esa.</span></div>` : ""}
-  <label>Bola montada</label><select id="cb">${BOLAS.map(x => `<option value="${x.ref}" ${b && x.ref === b.ref ? "selected" : ""}>${x.ref} · ${esc(x.clase)} · ${esc(x.modelo.source.replace(/[\\/|?^$]|i$/g, " ").replace(/\s+/g, " ").trim())}</option>`).join("")}</select>
-  <div class="two"><div style="flex:1"><label>Tipo</label><input id="ct" value="${esc(ini.tipo)}"></div><div style="flex:1"><label>Variante</label><input id="cv" value="${esc(ini.variante)}"></div></div>
-  <div class="two"><div style="flex:1.3"><label>Contraseña de homologación</label><input id="cc" value="${esc(ini.contrasena)}"></div><div style="flex:1"><label>Denominación comercial</label><input id="cdn" value="${esc(ini.denominacion)}"></div></div>
-  <div class="two"><div style="flex:1"><label>Matrícula</label><input id="cm" value="${esc(ini.matricula)}"></div><div style="flex:1.3"><label>Bastidor</label><input id="cbs" value="${esc(ini.bastidor)}"></div></div>
-  <label>Fecha del certificado</label><input type="date" id="cf" value="${F.hoyReal()}">
-  ${btns("Generar PDF", "guardarCert")}`, true);
+async function datosDocs(c) {
+  const h = homo(c.id), d = h.docs || {}, out = {};
+  const g = (t, re) => ((t.match(re) || [])[1] || "").trim();
+  try { if (d.ft) { const t = await textoDoc(d.ft), d2 = t.match(/D\.2\s+([A-Z0-9]+\([A-Z,]+\))\s*\/\s*([A-Z0-9]+\([A-Z,]+\))/);
+      if (d2) { out.tipo = d2[1]; out.variante = d2[2]; } out.contrasena = g(t, /\bK\s+([eE]\d{1,2}\*\d{4}\/\d+\*\d+\*\d+)/); out.denominacion = g(t, /D\.3\s+([A-Z0-9 \-]+?)(?:\s{2,}|\n)/); } } catch (e) { console.error(e); }
+  try { if (c.doc_permiso) { const t = await textoDoc(c.doc_permiso);
+      out.tipo = out.tipo || g(t, /\bTipo:\s*([A-Z0-9]+\([A-Z,]+\))/); out.variante = out.variante || g(t, /\bVariante:\s*([A-Z0-9]+\([A-Z,]+\))/);
+      out.contrasena = out.contrasena || g(t, /Contraseña Homologaci[oó]n:\s*([eE]\d{1,2}\*\d{4}\/\d+\*\d+\*\d+)/); out.denominacion = out.denominacion || g(t, /Modelo:\s*(TOYOTA [A-Z0-9 \-]+?)(?:\s{2,}|\n)/);
+      out.matricula = g(t, /Matr[ií]cula:\s*(\d{4}[A-Z]{3})/); } } catch (e) { console.error(e); }
+  Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; }); return out;
+}
+async function datosCert(c) {          // todo lo que necesita el certificado, sin preguntar si se puede
+  const h = homo(c.id), v = vehiculoHomo(c), leidos = await datosDocs(c), b = elegirBola(c);
+  const d = { tipo: v.tipo, variante: v.variante, contrasena: v.contrasena, denominacion: v.denominacion, ...leidos, matricula: (leidos.matricula || c.matricula || "").toUpperCase(), bastidor: (c.bastidor || "").toUpperCase(), fecha: F.hoyReal(), ...(h.datos || {}) };
+  d.bola = (h.datos || {}).bola || (b && b.ref);
+  const dudas = [];
+  if (!leidos.contrasena && !(h.datos || {}).contrasena) dudas.push("La contraseña de homologación sale del catálogo, no de la ficha técnica. Compruébala.");
+  if (BOLAS.filter(x => x.modelo.test(c.modelo || "")).length > 1 && !h.bola && !(h.datos || {}).bola && !bolaSegura(c)) dudas.push("Este modelo tiene varias bolas y la OR no dice cuál. Elige la correcta.");
+  if (!d.matricula || !d.bastidor || !d.bola) dudas.push("Faltan datos.");
+  return { d, dudas };
+}
+const bolaSegura = c => /DESMONT|EXTRA[IÍ]BLE|VERTICAL|FIJA/i.test((c.accesorios || []).join(" "));
+async function generarCert(id, formato, revisar) {
+  const c = await db.coche(id); toast("Leyendo permiso y ficha técnica…");
+  const { d, dudas } = await datosCert(c);
+  if (!revisar && !dudas.length) return bajarCert(id, d, formato);
+  modal(`<h2>Certificado de taller</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}</p>
+  ${dudas.map(x => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span>${esc(x)}</span></div>`).join("")}
+  <label>Bola montada</label><select id="cb">${BOLAS.map(x => `<option value="${x.ref}" ${x.ref === d.bola ? "selected" : ""}>${x.ref} · ${esc(x.clase)} · ${x.aim}</option>`).join("")}</select>
+  <div class="two"><div style="flex:1"><label>Tipo</label><input id="ct" value="${esc(d.tipo)}"></div><div style="flex:1"><label>Variante</label><input id="cv" value="${esc(d.variante)}"></div></div>
+  <div class="two"><div style="flex:1.3"><label>Contraseña de homologación</label><input id="cc" value="${esc(d.contrasena)}"></div><div style="flex:1"><label>Denominación comercial</label><input id="cdn" value="${esc(d.denominacion)}"></div></div>
+  <div class="two"><div style="flex:1"><label>Matrícula</label><input id="cm" value="${esc(d.matricula)}"></div><div style="flex:1.3"><label>Bastidor</label><input id="cbs" value="${esc(d.bastidor)}"></div></div>
+  <label>Fecha del certificado</label><input type="date" id="cf" value="${esc(d.fecha)}">
+  <div class="two" style="margin-top:14px"><button class="btn redf" style="flex:1" data-a="guardarCert" data-f="pdf">Guardar y bajar PDF</button><button class="btn" style="flex:1" data-a="guardarCert" data-f="docx">Guardar y bajar Word</button></div>
+  <button class="btn ghost" style="width:100%;margin-top:8px" data-a="cerrar">Cancelar</button>`, true);
   S._certId = id;
 }
-async function pdfCert(d, bola) {
-  const { PDFDocument, StandardFonts, rgb } = await pdfLib(), doc = await PDFDocument.create(), pag = doc.addPage([595, 842]);
-  const f = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold);
-  const X = 70, W = 595 - 140; let y = 770;
-  const linea = (t, o = {}) => { const fo = o.b ? fb : f, sz = o.s || 10.5; const pal = t.split(" "); let l = "";
-    const pinta = txt => { const w = fo.widthOfTextAtSize(txt, sz); pag.drawText(txt, { x: o.c ? (595 - w) / 2 : X + (o.i || 0), y, size: sz, font: fo, color: rgb(0, 0, 0) }); y -= sz * 1.45; };
-    pal.forEach(p => { const prueba = l ? l + " " + p : p; if (fo.widthOfTextAtSize(prueba, sz) > W - (o.i || 0)) { pinta(l); l = p; } else l = prueba; }); if (l) pinta(l); };
-  CERT_TALLER.cabecera.forEach(t => linea(t, { b: true, c: true, s: 12 })); y -= 22;
-  linea(CERT_TALLER.intro); y -= 10; linea("CERTIFICA", { b: true, c: true, s: 12 }); y -= 8;
-  linea(CERT_TALLER.certifica.replace(/\{(\w+)\}/g, (_, k) => d[k] || "")); y -= 4;
-  CERT_TALLER.puntos.forEach(t => linea("-  " + t, { i: 18 })); y -= 10;
-  linea("OBSERVACIONES: (2)", { b: true }); y -= 4; linea(bola.texto); y -= 6; linea(bola.nota); y -= 10;
-  linea(CERT_TALLER.garantia); y -= 18;
-  linea(`Camas a ${fechaLarga(d.fecha)}`); y -= 80;
-  CERT_TALLER.firma.forEach(t => linea(t));
+async function bajarCert(id, d, formato) {
+  const bola = BOLAS.find(b => b.ref === d.bola), firma = await firmaBytes();
+  const P = parrafosCert(d, bola), nom = `${d.matricula} CERT TALLER`;
+  if (formato === "docx") descargarComo(await docxCert(P, firma), nom + ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  else descargar(await pdfCert(P, firma), nom + ".pdf");
+  await guardarHomo(id, { bola: bola.ref, generado: F.hoy() });
+}
+function descargarComo(bytes, nombre, tipo) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: tipo })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); }
+async function firmaBytes() {
+  const p = S.ajustes.firma; if (!p) return null; if (S._firma && S._firma.p === p) return S._firma.b;
+  try { const b = await bytesDoc(p), im = await createImageBitmap(new Blob([b])); S._firma = { p, b: { bytes: b, w: im.width, h: im.height } }; return S._firma.b; } catch (e) { console.error(e); return null; }
+}
+// Párrafos del certificado (los usan el PDF y el Word)
+function parrafosCert(d, bola) {
+  const runs = (plantilla, vals = {}) => plantilla.split(/\*\*(.+?)\*\*/).map((t, i) => ({ t: t.replace(/\{(\w+)\}/g, (_, k) => vals[k] || ""), b: i % 2 === 1 })).filter(r => r.t);
+  const P = [];
+  CERT_TALLER.cabecera.forEach((t, i) => P.push({ r: [{ t, b: true }], al: "center", sz: 12, after: i === 2 ? 26 : 2 }));
+  P.push({ r: runs(CERT_TALLER.intro), al: "just", after: 14 });
+  P.push({ r: [{ t: "CERTIFICA", b: true }], al: "center", sz: 12, after: 12 });
+  P.push({ r: runs(CERT_TALLER.certifica, d), al: "just", after: 6 });
+  CERT_TALLER.puntos.forEach(t => P.push({ r: runs(t), al: "just", vineta: true, after: 3 }));
+  P.push({ r: runs(CERT_TALLER.observaciones), al: "left", before: 12, after: 6 });
+  P.push({ r: [{ t: bola.texto, b: false }], al: "just", after: 8 });
+  P.push({ r: [{ t: bola.nota, b: false }], al: "just", after: 12 });
+  P.push({ r: runs(CERT_TALLER.garantia), al: "just", after: 22 });
+  P.push({ r: [{ t: `Camas a ${fechaLarga(d.fecha)}`, b: false }], al: "right", after: 16 });
+  CERT_TALLER.firma.forEach((t, i) => P.push({ r: runs(t), al: "left", firma: i === 0 }));
+  return P;
+}
+const FIRMA_MAX = { w: 190, h: 95 };            // tamaño máximo de firma+sello en el papel (puntos)
+const medidaFirma = f => { const k = Math.min(FIRMA_MAX.w / f.w, FIRMA_MAX.h / f.h); return { w: f.w * k, h: f.h * k }; };
+async function pdfCert(P, firma) {
+  const { PDFDocument, StandardFonts, rgb } = await pdfLib(), doc = await PDFDocument.create(); let pag = doc.addPage([595, 842]);
+  const fn = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold), img = firma ? await doc.embedPng(firma.bytes) : null;
+  const X = 70, W = 595 - 140, SZ = 10.5; let y = 775;
+  for (const p of P) {
+    const sz = p.sz || SZ, ind = p.vineta ? 18 : 0, ancho = W - ind; y -= p.before || 0;
+    // palabras (una palabra puede tener trozos en negrita y sin negrita, p. ej. "TOYOTA,")
+    const pal = []; let cur = null;
+    p.r.forEach(r => r.t.split(/(\s+)/).forEach(t => { if (!t) return; if (/^\s+$/.test(t)) { cur = null; return; }
+      if (!cur) { cur = { seg: [] }; pal.push(cur); } cur.seg.push({ t, f: r.b ? fb : fn }); }));
+    const ancho1 = (t, f) => [...t].reduce((a, ch) => a + f.widthOfTextAtSize(ch, sz), 0);   // sin kerning: así lo pinta pdf-lib
+    pal.forEach(o => { o.ww = o.seg.reduce((a, g) => a + ancho1(g.t, g.f), 0); });
+    const sp = ancho1(" ", fn), lineas = []; let ln = [], cw = 0;
+    pal.forEach(o => { if (ln.length && cw + sp + o.ww > ancho) { lineas.push(ln); ln = []; cw = 0; } cw += (ln.length ? sp : 0) + o.ww; ln.push(o); });
+    if (ln.length) lineas.push(ln);
+    lineas.forEach((ln, li) => {
+      if (y < 60) { pag = doc.addPage([595, 842]); y = 790; }
+      const natural = ln.reduce((a, o) => a + o.ww, 0), total = natural + sp * (ln.length - 1);
+      const justo = p.al === "just" && li < lineas.length - 1 && ln.length > 1, hueco = justo ? (ancho - natural) / (ln.length - 1) : sp;
+      let x = p.al === "center" ? (595 - total) / 2 : p.al === "right" ? X + W - total : X + ind;
+      if (p.vineta && li === 0) pag.drawText("-", { x: X + 4, y, size: sz, font: fn, color: rgb(0, 0, 0) });
+      ln.forEach(o => { let xx = x; o.seg.forEach(g => { pag.drawText(g.t, { x: xx, y, size: sz, font: g.f, color: rgb(0, 0, 0) }); xx += ancho1(g.t, g.f); }); x += o.ww + hueco; });
+      y -= sz * 1.42;
+    });
+    y -= p.after || 0;
+    if (p.firma) { if (img) { const m = medidaFirma(firma); pag.drawImage(img, { x: X, y: y - m.h + 4, width: m.w, height: m.h }); y -= m.h + 2; } else y -= 60; }
+  }
   return await doc.save();
+}
+// ---- Word (.docx) hecho a mano: un zip sin comprimir con el XML del documento ----
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipSinComprimir(files) {
+  const enc = new TextEncoder(), partes = [], central = []; let off = 0;
+  for (const f of files) {
+    const n = enc.encode(f.name), d = typeof f.data === "string" ? enc.encode(f.data) : f.data, crc = crc32(d);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true); h.setUint16(26, n.length, true);
+    partes.push(new Uint8Array(h.buffer), n, d);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true); c.setUint16(28, n.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), n); off += 30 + n.length + d.length;
+  }
+  const cs = central.reduce((a, b) => a + b.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cs, true); e.setUint32(16, off, true);
+  return new Blob([...partes, ...central, new Uint8Array(e.buffer)]).arrayBuffer();
+}
+async function docxCert(P, firma) {
+  const x = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const JC = { just: "both", center: "center", right: "right", left: "left" };
+  const run = (r, sz) => `<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>${r.b ? "<w:b/>" : ""}<w:sz w:val="${Math.round(sz * 2)}"/></w:rPr><w:t xml:space="preserve">${x(r.t)}</w:t></w:r>`;
+  const EMU = 12700; let imgXML = "";
+  if (firma) { const m = medidaFirma(firma), cx = Math.round(m.w * EMU), cy = Math.round(m.h * EMU);
+    imgXML = `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Firma y sello"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="1" name="firma.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdFirma"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`; }
+  const cuerpo = P.map(p => { const sz = p.sz || 10.5;
+    const pp = `<w:pPr><w:jc w:val="${JC[p.al]}"/><w:spacing w:before="${Math.round((p.before || 0) * 20)}" w:after="${Math.round((p.after || 0) * 20)}" w:line="300" w:lineRule="auto"/>${p.vineta ? '<w:ind w:left="567" w:hanging="283"/>' : ""}</w:pPr>`;
+    const runs = (p.vineta ? [{ t: "-\t", b: false }] : []).concat(p.r).map(r => run(r, sz)).join("");
+    return `<w:p>${pp}${runs}</w:p>` + (p.firma ? (imgXML || `<w:p><w:pPr><w:spacing w:before="0" w:after="1100"/></w:pPr></w:p>`) : ""); }).join("");
+  const docXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${cuerpo}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1400" w:bottom="1134" w:left="1400" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const files = [
+    { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>` },
+    { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>` },
+    { name: "word/_rels/document.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${firma ? '<Relationship Id="rIdFirma" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/firma.png"/>' : ""}</Relationships>` },
+    { name: "word/document.xml", data: docXML }];
+  if (firma) files.push({ name: "word/media/firma.png", data: firma.bytes });
+  return new Uint8Array(await zipSinComprimir(files));
+}
+// Firma y sello: la foto del folio se limpia (fondo transparente) y se recorta
+async function prepararFirma(file) {
+  const im = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(im.width, im.height));
+  const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+  const x = c.getContext("2d"); x.drawImage(im, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  const lum = i => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2], muestras = [];
+  for (let i = 0; i < p.length; i += 4 * 97) muestras.push(lum(i)); muestras.sort((a, b) => a - b);
+  const fondo = muestras[Math.floor(muestras.length * 0.6)], corte = fondo - 45, lleno = fondo - 110;   // el papel es lo más abundante
+  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+  for (let i = 0; i < p.length; i += 4) { const l = lum(i), a = l >= corte ? 0 : l <= lleno ? 255 : Math.round((corte - l) / (corte - lleno) * 255); p[i + 3] = a;
+    if (a > 60) { const q = i / 4, px = q % c.width, py = (q / c.width) | 0; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; } }
+  x.putImageData(d, 0, 0); if (x1 <= x0) throw new Error("No veo la firma en la foto");
+  const m = 12; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+  const o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return await new Promise(ok => o.toBlob(ok, "image/png"));
 }
 const homo = id => (S.ajustes.homolog || {})[id] || {};
 async function guardarHomo(id, cambio) {
@@ -948,29 +1087,36 @@ async function unirPDFs(lista) {
 function descargar(bytes, nombre) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); }
 const nombreHomo = (c, sufijo) => `${(c.matricula || c.chasis6 || "SIN-MATRICULA").toUpperCase()} ${sufijo}.pdf`;
 async function webHomo() {
-  const L = (await db.cochesBola()).sort((a, b) => (a.entrega_fecha || "9").localeCompare(b.entrega_fecha || "9"));
+  const todos = await db.cochesBola(), hist = !!S.homoHist;
+  const L = todos.filter(c => !!homo(c.id).completada === hist).sort((a, b) => hist ? (homo(b.id).completada || "").localeCompare(homo(a.id).completada || "") : (a.entrega_fecha || "9").localeCompare(b.entrega_fecha || "9"));
+  const nHist = todos.filter(c => homo(c.id).completada).length;
   const estado = c => { const h = homo(c.id), d = h.docs || {};
-    if (h.itv) return ["ITV pasada", "b-ok"]; if (d.conf) return ["Listo para ITV", "b-ok"]; if (h.solicitado) return ["Solicitado " + F.corta(h.solicitado).slice(0, 5), "b-curso"];
-    if (c.doc_permiso && d.ft && d.cert) return ["Listo para solicitar", "b-curso"]; if (h.generado) return ["Falta firmar y subir cert.", "b-yel"]; if (c.doc_permiso && d.ft) return ["Falta cert. taller", "b-yel"];
+    if (h.completada) return ["Completada " + F.corta(h.completada), "b-ok"]; if (h.solicitado) return ["Solicitado " + F.corta(h.solicitado).slice(0, 5), "b-curso"];
+    if (c.doc_permiso && d.ft) return ["Listo para solicitar", "b-curso"]; if (c.doc_permiso) return ["Falta ficha técnica", "b-yel"]; if (d.ft) return ["Falta permiso", "b-yel"];
     return ["Esperando permiso y ficha", "b-pend"]; };
   const slot = (c, k, t) => { const p = (homo(c.id).docs || {})[k];
     return `<div class="hslot ${p ? "ok" : ""}"><span>${t}</span>${p ? `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver</button>` : ""}<label class="ghost">${p ? "Cambiar" : "Subir"}<input type="file" class="fhomo" data-id="${c.id}" data-k="${k}" accept="application/pdf,image/*" style="display:none"></label></div>`; };
-  return `<div class="top"><h1>Homologaciones</h1></div>
-  ${L.length ? L.map(c => { const h = homo(c.id), d = h.docs || {}, [e, cls] = estado(c); return `<div class="item homo"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div>
+  const tarjeta = c => { const h = homo(c.id), d = h.docs || {}, [e, cls] = estado(c), listo = !!(c.doc_permiso && d.ft), bo = elegirBola(c), man = bo && (S.ajustes.manuales || {})[bo.ref];
+    return `<div class="item homo"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div>
     <div class="line">Matrícula <b>${esc(c.matricula || "—")}</b> · Bastidor <b>${esc(c.bastidor || "—")}</b>${c.entrega_fecha ? " · Entrega " + cuando(c) : ""}</div>
     <div class="line">${esc((c.accesorios || []).filter(a => /BOLA|ENGANCHE|REMOLQUE|PORTABIC/i.test(a)).join(", "))}</div>
-    ${(() => { const bo = elegirBola(c); return bo ? `<div class="line">Bola: <b>${bo.ref}</b> · ${esc(bo.clase)} · Manual <b>${bo.aim}</b> <button class="ghost mini2" data-a="homoManual" data-ref="${bo.ref}">${(S.ajustes.manuales || {})[bo.ref] ? "Descargar manual" : "Manual sin subir"}</button></div>` : `<div class="line koc">Modelo sin bola en el catálogo</div>`; })()}</div>
+    ${bo ? `<div class="line">Bola <b>${bo.ref}</b> · ${esc(bo.clase)} · Manual <b>${bo.aim}</b></div>` : `<div class="line koc">Modelo sin bola en el catálogo</div>`}</div>
     <div style="text-align:right"><span class="badge ${cls}">${e}</span></div></div>
-    <div class="hslots"><div class="hslot ${c.doc_permiso ? "ok" : ""}"><span>Permiso</span>${c.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_permiso)}">Ver</button>` : '<small>llega con las OR y permisos</small>'}</div>${DOCS_HOMO.map(([k, t]) => slot(c, k, t)).join("")}</div>
+    ${hist ? "" : `<div class="hslots"><div class="hslot ${c.doc_permiso ? "ok" : ""}"><span>Permiso</span>${c.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_permiso)}">Ver</button>` : '<small>arrástralo arriba</small>'}</div>${DOCS_HOMO.map(([k, t]) => slot(c, k, t)).join("")}<div class="hslot ${man ? "ok" : ""}"><span>Manual ${bo ? bo.aim : ""}</span>${man ? `<button class="vdoc ok" data-a="doc" data-p="${esc(man)}">Ver</button>` : '<small>súbelo en Ajustes</small>'}</div></div>`}
     <div class="hacc">
-      <button class="addb" data-a="homoPCFT" data-id="${c.id}" ${c.doc_permiso && d.ft ? "" : "disabled"}>Descargar ${esc(nombreHomo(c, "PC FT"))}</button>
-      <button class="addb" data-a="homoGenerar" data-id="${c.id}">${h.generado ? "Volver a generar" : "Generar"} certificado de taller</button>
-      <button class="addb" data-a="homoCert" data-id="${c.id}" ${d.cert ? "" : "disabled"} title="${d.cert ? "" : "Sube primero el certificado firmado y sellado"}">Descargar ${esc(nombreHomo(c, "CERT TALLER"))}</button>
-      <button class="ghost" data-a="homoMarca" data-id="${c.id}" data-k="solicitado">${h.solicitado ? "✓ Solicitado " + F.corta(h.solicitado).slice(0, 5) : "Marcar solicitado"}</button>
-      <button class="ghost prin" data-a="homoImprimir" data-id="${c.id}" ${c.doc_permiso || Object.keys(d).length ? "" : "disabled"}>Imprimir todo</button>
-      <button class="ghost" data-a="homoMarca" data-id="${c.id}" data-k="itv">${h.itv ? "✓ ITV pasada" : "ITV pasada"}</button>
-      <button class="ghost" data-a="homoQuitar" data-id="${c.id}">Quitar</button>
-    </div></div>`; }).join("") : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
+      <button class="addb" data-a="homoPCFT" data-id="${c.id}" ${listo ? "" : "disabled"}>${esc(nombreHomo(c, "PC FT"))}</button>
+      <button class="addb" data-a="homoGenerar" data-f="pdf" data-id="${c.id}" ${bo ? "" : "disabled"}>${esc(nombreHomo(c, "CERT TALLER"))}</button>
+      <button class="ghost" data-a="homoGenerar" data-f="docx" data-id="${c.id}" ${bo ? "" : "disabled"}>Cert. taller en Word</button>
+      <button class="addb" data-a="homoManual" data-id="${c.id}" ${man ? "" : "disabled"}>Manual ${bo ? bo.aim : ""}</button>
+      <button class="ghost" data-a="homoRevisar" data-id="${c.id}" ${bo ? "" : "disabled"}>Revisar datos</button>
+      <button class="ghost prin" data-a="homoImprimir" data-id="${c.id}" ${listo ? "" : "disabled"}>Imprimir todo</button>
+      ${hist ? `<button class="ghost" data-a="homoReabrir" data-id="${c.id}">Reabrir</button>` : `<button class="ghost" data-a="homoMarca" data-id="${c.id}" data-k="solicitado">${h.solicitado ? "✓ Solicitado " + F.corta(h.solicitado).slice(0, 5) : "Marcar solicitado"}</button>
+      <button class="addb okb" data-a="homoCompletar" data-id="${c.id}" ${listo ? "" : "disabled"}>Solicitud completada</button>
+      <button class="ghost" data-a="homoQuitar" data-id="${c.id}">Quitar</button>`}
+    </div></div>`; };
+  return `<div class="top"><h1>${hist ? "Historial de homologaciones" : "Homologaciones"}</h1><button class="ghost" data-a="homoHist">${hist ? "← Volver a pendientes" : `Historial de homologaciones (${nHist})`}</button></div>
+  ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
+  ${L.length ? L.map(tarjeta).join("") : hist ? `<div class="empty"><b>Todavía no hay homologaciones completadas</b></div>` : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando la OR diga «requiere homologación» o contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
 }
 
 // ----- Historial (web) -----
@@ -992,7 +1138,8 @@ async function webAjustes() {
   <label>Enlace del vídeo de la app</label><input id="ajv" value="${esc(a.video || "")}" placeholder="https://…"><button class="mini dark" data-a="guardarAj">Guardar</button></div>
   <div class="sec">Encuesta</div><div class="item"><textarea id="aje" style="min-height:160px">${esc(a.txt_enc || TXT_ENCUESTA)}</textarea><button class="mini dark" data-a="guardarAj">Guardar</button></div></div>
   <div><div class="sec">Guía e infografía por modelo</div><div class="item">${ms.map(m => `<label>${m}</label><div class="two"><input class="ajg" data-m="${m}" value="${esc((a.guias || {})[m] || "")}" placeholder="Enlace https://…"><label class="ghost" style="flex:none">${(a.imgs || {})[m] ? "Cambiar imagen" : "Subir imagen"}<input type="file" accept="image/*" data-m="${m}" class="ajimg" style="display:none"></label></div>`).join("")}<button class="mini dark" data-a="guardarAj">Guardar</button></div>
-  <div class="sec">Manuales de bolas (se suben una vez)</div><div class="item">${BOLAS.map(b => `<div class="manrow"><span><b>${b.ref}</b> · ${esc(b.clase)} · ${b.aim}</span>${(a.manuales || {})[b.ref] ? '<span class="okc">✓ Subido</span>' : ""}<label class="ghost">${(a.manuales || {})[b.ref] ? "Cambiar" : "Subir"}<input type="file" class="fmanual" data-ref="${b.ref}" accept="application/pdf" style="display:none"></label></div>`).join("")}</div>
+  <div class="sec">Firma y sello del Cert. taller</div><div class="item"><div class="manrow"><span>${a.firma ? "Se pone sola en cada certificado (PDF y Word). Guardada en privado." : "Haz una foto o escaneo del folio con la firma y el sello de Mario. Limpio el fondo y la recorto sola."}</span>${a.firma ? '<span class="okc">✓ Subida</span><button class="ghost mini2" data-a="verFirma">Ver</button>' : ""}<label class="ghost">${a.firma ? "Cambiar" : "Subir"}<input type="file" id="ffirma" accept="image/*" style="display:none"></label></div></div>
+  <div class="sec">Manuales de bolas (se suben una vez)</div><div class="item"><div class="manrow"><span>Puedes seleccionar todos a la vez: los reconozco por el número AIM.</span><label class="ghost">Subir varios<input type="file" id="fmanuales" accept="application/pdf" multiple style="display:none"></label></div>${BOLAS.map(b => `<div class="manrow"><span><b>${b.ref}</b> · ${esc(b.clase)} · ${b.aim}</span>${(a.manuales || {})[b.ref] ? '<span class="okc">✓ Subido</span>' : ""}<label class="ghost">${(a.manuales || {})[b.ref] ? "Cambiar" : "Subir"}<input type="file" class="fmanual" data-ref="${b.ref}" accept="application/pdf" style="display:none"></label></div>`).join("")}</div>
   <div class="sec">Equipo</div><div class="item">${Object.values(S.gente).map(p => `<div class="line"><b>${esc(p.nombre)}</b> · ${p.rol}</div>`).join("")}<div class="note" style="margin-top:8px">Para añadir a alguien: créalo en Supabase (Authentication → Users) y asígnale el rol con SQL, como hicimos con Varu.</div></div></div></div>`;
 }
 async function guardarAjustes() {
@@ -1069,23 +1216,32 @@ const A = {
   editarDatos: e => editarDatos(+e.dataset.id), guardarDatos: e => guardarDatos(+e.dataset.id), unir: e => unir(+e.dataset.id, +e.dataset.b),
   instalar: async () => { if (!S._instalar) return; S._instalar.prompt(); await S._instalar.userChoice; S._instalar = null; render(); },
   bola: async e => { const si = e.dataset.v === "1"; await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: si })); toast(si ? "Añadido a Homologaciones" : "Sin homologación"); render(); },
-  homoGenerar: e => intento(() => generarCert(+e.dataset.id), "Certificado"),
-  guardarCert: async () => { const id = S._certId, bola = BOLAS.find(b => b.ref === $("#cb").value);
-    const d = { tipo: $("#ct").value.trim(), variante: $("#cv").value.trim(), contrasena: $("#cc").value.trim(), denominacion: $("#cdn").value.trim(), matricula: $("#cm").value.replace(/\s/g, "").toUpperCase(), bastidor: $("#cbs").value.replace(/\s/g, "").toUpperCase(), fecha: $("#cf").value || F.hoyReal() };
+  homoGenerar: e => intento(() => generarCert(+e.dataset.id, e.dataset.f), "Certificado"),
+  homoRevisar: e => intento(() => generarCert(+e.dataset.id, "pdf", true), "Certificado"),
+  guardarCert: async e => { const id = S._certId, f = e.dataset.f;
+    const d = { bola: $("#cb").value, tipo: $("#ct").value.trim(), variante: $("#cv").value.trim(), contrasena: $("#cc").value.trim(), denominacion: $("#cdn").value.trim(), matricula: $("#cm").value.replace(/\s/g, "").toUpperCase(), bastidor: $("#cbs").value.replace(/\s/g, "").toUpperCase(), fecha: $("#cf").value || F.hoyReal() };
     if (!d.matricula || !d.bastidor || !d.contrasena) return toast("Faltan matrícula, bastidor o contraseña");
-    await intento(async () => { descargar(await pdfCert(d, bola), `${d.matricula} CERT TALLER.pdf`); await guardarHomo(id, { bola: bola.ref, generado: F.hoy() }); cerrar(); toast("Imprímelo, séllalo, fírmalo y sube el escaneado en «Cert. taller firmado»"); render(); }, "Certificado"); },
-  homoManual: async e => { const ref = e.dataset.ref, p = (S.ajustes.manuales || {})[ref]; if (!p) return toast("Ese manual aún no está subido en Ajustes");
-    await intento(async () => { const b = BOLAS.find(x => x.ref === ref); descargar(await bytesDoc(p), `Manual ${ref} ${b ? b.aim : ""}.pdf`); }, "Manual"); },
+    await intento(async () => { const { fecha, ...fijo } = d; await guardarHomo(id, { datos: fijo, bola: d.bola }); await bajarCert(id, d, f); cerrar(); render(); }, "Certificado"); },
+  homoManual: async e => { const c = await db.coche(+e.dataset.id), b = elegirBola(c), p = b && (S.ajustes.manuales || {})[b.ref]; if (!p) return toast("Ese manual aún no está subido en Ajustes");
+    await intento(async () => descargar(await bytesDoc(p), `${(c.matricula || c.chasis6 || "").toUpperCase()} MANUAL ${b.aim}.pdf`), "Manual"); },
+  verFirma: () => verFirma(),
+  homoHist: () => { S.homoHist = !S.homoHist; render(); },
+  homoCompletar: async e => { const id = +e.dataset.id; if (!confirmar("¿Solicitud completada? Pasa al Historial de homologaciones. El coche sigue en Pendientes o en el Planning como esté.")) return;
+    await intento(async () => { await guardarHomo(id, { completada: F.hoy() }); toast("Homologación archivada"); render(); }); },
+  homoReabrir: async e => { await intento(async () => { await guardarHomo(+e.dataset.id, { completada: null }); toast("Vuelve a Homologaciones"); render(); }); },
   homoPCFT: async e => { const id = +e.dataset.id, c = await db.coche(id), d = homo(id).docs || {};
     await intento(async () => { toast("Uniendo permiso y ficha técnica…"); descargar(await unirPDFs([await bytesDoc(c.doc_permiso), await bytesDoc(d.ft)]), nombreHomo(c, "PC FT")); }, "PC FT"); },
   homoCert: async e => { const id = +e.dataset.id, c = await db.coche(id), d = homo(id).docs || {};
     await intento(async () => descargar(await bytesDoc(d.cert), nombreHomo(c, "CERT TALLER")), "Certificado"); },
   homoImprimir: async e => { const id = +e.dataset.id, c = await db.coche(id), d = homo(id).docs || {};
     await intento(async () => { toast("Preparando todo para imprimir…");
-      const bo = elegirBola(c), man = bo ? (S.ajustes.manuales || {})[bo.ref] : null;
-      const partes = [c.doc_permiso, d.ft, d.cert, man, d.conf].filter(Boolean);   // PC + FT, cert. taller, manual, conformidad
-      const w = window.open("", "_blank"); const u = URL.createObjectURL(new Blob([await unirPDFs(await Promise.all(partes.map(bytesDoc)))], { type: "application/pdf" }));
-      if (w) w.location = u; else descargar(await (await fetch(u)).arrayBuffer(), nombreHomo(c, "HOMOLOGACION COMPLETA")); }, "Imprimir"); },
+      const { d: dc } = await datosCert(c), bo = BOLAS.find(b => b.ref === dc.bola), man = bo ? (S.ajustes.manuales || {})[bo.ref] : null;
+      const lista = [await bytesDoc(c.doc_permiso), await bytesDoc(d.ft)];
+      if (bo) lista.push(await pdfCert(parrafosCert(dc, bo), await firmaBytes()));
+      if (man) lista.push(await bytesDoc(man)); if (d.conf) lista.push(await bytesDoc(d.conf));
+      const w = window.open("", "_blank"), todo = await unirPDFs(lista), u = URL.createObjectURL(new Blob([todo], { type: "application/pdf" }));
+      if (w) w.location = u; else descargar(todo, nombreHomo(c, "HOMOLOGACION COMPLETA"));
+      if (!man) toast("Ojo: falta el manual (súbelo en Ajustes)"); }, "Imprimir"); },
   homoMarca: async e => { const id = +e.dataset.id, k = e.dataset.k; await intento(async () => { await guardarHomo(id, { [k]: homo(id)[k] ? null : F.hoy() }); render(); }); },
   homoPaso: async e => { const id = e.dataset.id, k = e.dataset.k, m = JSON.parse(JSON.stringify(S.ajustes.homolog || {})); m[id] = m[id] || {}; m[id][k] = m[id][k] ? null : F.hoy();
     await intento(async () => { await db.guardarAjuste("homolog", m); S.ajustes.homolog = m; render(); }); },
@@ -1141,6 +1297,9 @@ document.addEventListener("change", e => {
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
   if (el.id === "fcampa" && el.files[0]) subirCampa(el.files[0]);
   if (el.id === "fcap" && el.files[0]) leerCaptura(el.files[0]);
+  if (el.id === "ffirma" && el.files[0]) intento(async () => { toast("Limpiando la firma…"); const png = await prepararFirma(el.files[0]); const path = "ajustes/firma_sello.png";
+    await db.subirDoc(path, png, "image/png"); await db.guardarAjuste("firma", path); S.ajustes.firma = path; S._firma = null; toast("Firma y sello guardados"); render(); verFirma(); }, "Firma");
+  if (el.id === "fmanuales" && el.files.length) subirManuales([...el.files]);
   if (el.classList.contains("fmanual") && el.files[0]) { const ref = el.dataset.ref, f = el.files[0];
     intento(async () => { toast("Subiendo manual (puede tardar)…"); const path = `manuales/${ref}.pdf`; await db.subirDoc(path, f);
       const m = { ...(S.ajustes.manuales || {}), [ref]: path }; await db.guardarAjuste("manuales", m); S.ajustes.manuales = m; toast("Manual " + ref + " guardado"); render(); }, "Subir manual"); }

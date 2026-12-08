@@ -101,8 +101,8 @@ export async function ajustes() {
 export async function guardarAjuste(clave, valor) { ok(await sb.from("ajustes").upsert({ clave, valor })); }
 
 // ---------- Archivos ----------
-export async function subirDoc(path, blob) {
-  ok(await sb.storage.from("documentos").upload(path, blob, { upsert: true, contentType: "application/pdf" }));
+export async function subirDoc(path, blob, contentType = "application/pdf") {
+  ok(await sb.storage.from("documentos").upload(path, blob, { upsert: true, contentType }));
 }
 export async function urlDoc(path) { return ok(await sb.storage.from("documentos").createSignedUrl(path, 300)).signedUrl; }
 export async function borrarDocs(paths) { if (paths.length) ok(await sb.storage.from("documentos").remove(paths)); }
