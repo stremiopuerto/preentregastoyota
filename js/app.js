@@ -736,14 +736,24 @@ async function guardarCierre(d) {
   await db.cambiarCoche(ex.id, o);
   return { titulo: `Taxi · ${ex.cliente}`, txt: ex.tipo === "taxi" && ex.taxi_cierre ? "Ya estaba en Taxis (no lo duplico)" : "Ya existía (por la OR): marcado como taxi con cierre ✓" };
 }
+// Ficha técnica / tarjeta ITV («DOCU»): si el coche es taxi marca Docu ✓; si lleva bola va a Homologaciones
 async function guardarFicha(txt, buffer) {
   const vin = (txt.match(/\bE\s+([A-HJ-NPR-Z0-9]{17})\b/) || [])[1] || buscarBastidor(txt), mat = (txt.match(/\b(\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3})\b/) || [])[1];
-  let c = vin ? (await db.cochePorChasis(vin.slice(-6))).find(x => !x.bastidor || x.bastidor === vin) : null;
-  if (!c) return { ok: false, titulo: "Ficha técnica " + (mat || ""), txt: `No encuentro el coche con bastidor ${vin || "?"}. Sube antes su OR o su permiso.` };
-  const path = `coche_${c.id}/homo_ft.pdf`; await db.subirDoc(path, new Blob([buffer], { type: "application/pdf" }));
-  const cambio = {}; if (!c.bola_homologar) cambio.bola_homologar = true; if (!c.matricula && mat) cambio.matricula = mat; if (Object.keys(cambio).length) await db.cambiarCoche(c.id, cambio);
+  const c = vin ? (await db.cochePorChasis(vin.slice(-6))).find(x => !x.bastidor || x.bastidor === vin) : null;
+  const ref = vin ? vin.slice(-8) : "?";
+  if (!c) return { ok: false, titulo: "Ficha técnica " + ref, txt: `No encuentro el coche con bastidor ${ref}. Sube antes su cierre, OR o permiso.` };
+  const conBola = c.bola_homologar === true || (c.bola_homologar !== false && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a)));
+  const blob = new Blob([buffer], { type: "application/pdf" }), cambio = {}; if (!c.matricula && mat) cambio.matricula = mat;
+  if (c.tipo === "taxi" || !conBola) {
+    const path = `coche_${c.id}/docu.pdf`; await db.subirDoc(path, blob);
+    if (c.tipo === "taxi") cambio.taxi_docu = true; if (Object.keys(cambio).length) await db.cambiarCoche(c.id, cambio);
+    const m = { ...(S.ajustes.docus || {}), [c.id]: path }; await db.guardarAjuste("docus", m); S.ajustes.docus = m;
+    return { titulo: (c.tipo === "taxi" ? "DOCU del taxi · " : "Ficha técnica · ") + c.cliente, txt: c.tipo === "taxi" ? `${c.modelo} · ${ref} · Docu ✓` : `${c.modelo} · ${ref} · guardada (sin homologación)` };
+  }
+  const path = `coche_${c.id}/homo_ft.pdf`; await db.subirDoc(path, blob);
+  if (!c.bola_homologar) cambio.bola_homologar = true; if (Object.keys(cambio).length) await db.cambiarCoche(c.id, cambio);
   await guardarHomo(c.id, { docs: { ...(homo(c.id).docs || {}), ft: path }, completada: null });
-  return { titulo: "Ficha técnica " + (mat || c.matricula || ""), txt: `Guardada en la homologación de ${c.cliente}` };
+  return { titulo: "Ficha técnica " + (mat || c.matricula || ref), txt: `Guardada en la homologación de ${c.cliente}` };
 }
 function preguntarTipo(nombre) {
   return new Promise(res => {
@@ -942,7 +952,7 @@ async function webTaxis() {
     if (e === 5) return `${c.taxi_malaver ? `<small class="mut">Rotulado en Malaver · vuelto ${c.taxi_vuelta ? F.corta(c.taxi_vuelta).slice(0, 5) : ""}</small> ` : ""}${c.entrega_fecha ? `<button class="badge b-curso" style="border:0;cursor:pointer" data-a="taxiYo" data-id="${c.id}">Cita ${cuando(c)}</button>` : `<button class="addb" data-a="taxiYo" data-id="${c.id}">Dar cita</button>`} <button class="ghost" data-a="taxiFin" data-id="${c.id}">✓ Entregado</button>`;
     if (e === 4) return `<small class="mut">Desde ${F.corta(c.taxi_malaver).slice(0, 5)}</small> <button class="ghost" data-a="taxiFin" data-id="${c.id}">✓ Lo entregó Malaver</button> <button class="ghost" data-a="taxiVuelta" data-id="${c.id}">Vuelve a la tienda</button>`;
     return `<button class="ghost" data-a="taxiMalaver" data-id="${c.id}" ${e === 3 ? "" : 'title="Aún no está lavado"'}>Llevado a Malaver</button> <button class="ghost" data-a="taxiYo" data-id="${c.id}">Lo entrego yo</button>`; };
-  const fila = (c, k) => `<tr class="${k % 2 ? "z" : ""}"><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}${c.notas ? `<br><small class="koc">${esc(c.notas)}</small>` : ""}</td><td>${esc(bast8(c))}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver</button>` : chk(c, "taxi_or", "Marcar")}</td><td>${chk(c, "taxi_docu", "Marcar")}</td>
+  const fila = (c, k) => `<tr class="${k % 2 ? "z" : ""}"><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}${c.notas ? `<br><small class="koc">${esc(c.notas)}</small>` : ""}</td><td>${esc(bast8(c))}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver</button>` : chk(c, "taxi_or", "Marcar")}</td><td>${chk(c, "taxi_docu", "Marcar")}${(S.ajustes.docus || {})[c.id] ? ` <button class="vdoc ok" data-a="doc" data-p="${esc(S.ajustes.docus[c.id])}">Ver</button>` : ""}</td>
   <td>${!necesitaToma(c) ? '<span style="color:#b0b0b6">No aplica</span>' : c.taxi_toma ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="taxi_toma" title="Pulsa para desmarcar">✓</button> <small style="color:var(--mut)">${F.corta(c.taxi_toma).slice(0, 5)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button>`}</td>
   <td>${lavado(c)}</td><td class="tdest">${destino(c)}</td><td class="pencell">${lapiz("taxiEditar", c.id, "Editar taxi")}</td></tr>`;
   const cab = `<tr><th>Modelo</th><th>Cliente</th><th>Bastidor</th><th>Cierre</th><th>OR</th><th>Docu</th><th>Toma</th><th>Lavadero</th><th>Malaver / entrega</th><th></th></tr>`;
@@ -950,7 +960,7 @@ async function webTaxis() {
   const cuerpo = grupos.map(g => { const G = L.filter(c => etapaTaxi(c) === g).sort((a, b) => (a.prep_dia || a.creado_at || "").localeCompare(b.prep_dia || b.creado_at || "")); if (!G.length) return "";
     return `<div class="sec">${ETAPAS_TAXI[g][0]} · ${G.length}${ETAPAS_TAXI[g][1] ? ` <small style="text-transform:none;font-weight:500">— ${ETAPAS_TAXI[g][1]}</small>` : ""}</div><div class="day"><table>${cab}${G.map(fila).join("")}</table></div>`; }).join("");
   return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a taxis en curso" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
-  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí los CIERRES ECONÓMICOS</b> · arrástralos o pulsa (varios a la vez) · también vale la OR de Laura<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
+  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí CIERRES, OR y DOCU</b> · arrástralos o pulsa (varios a la vez) · cada uno va solo a su taxi por el bastidor<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
   ${nt && !ent ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
   ${cuerpo || `<div class="empty"><b>${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</b></div>`}`;
 }
