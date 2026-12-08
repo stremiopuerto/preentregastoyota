@@ -255,3 +255,6 @@ function detectarComercial(u) {
   for (const [k, v] of pares) if (new RegExp("\\b" + k).test(u)) return v;
   return "";
 }
+
+// Para unir PDF y convertir fotos en PDF (homologaciones)
+export const pdfLib = () => cargarScript(PDFLIB, "PDFLib");

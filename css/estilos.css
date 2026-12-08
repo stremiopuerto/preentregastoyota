@@ -603,3 +603,11 @@ tr.bloqojo td{background:#fff1d6!important;color:#7a3d00;font-size:12.5px;font-w
 .paso{border:1px solid var(--line);background:#fff;border-radius:20px;padding:5px 10px;font-size:12.5px;font-weight:700;color:#55555a;cursor:pointer}
 .paso.ok{background:#dff7e8;border-color:#8fd8ab;color:#137a3e}
 @media(min-width:761px){.main .day{overflow-x:auto}.main .day td .acts2{flex-wrap:nowrap}}
+.hslots{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-top:10px}
+.hslot{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border:1.5px dashed #d6d6db;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:800}
+.hslot span{flex:1}.hslot small{font-weight:500;color:var(--mut);width:100%}
+.hslot.ok{border-style:solid;border-color:#8fd8ab;background:#effaf3}
+.hslot label.ghost{cursor:pointer;padding:4px 8px;font-size:12px}
+.hacc{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.hacc button:disabled{opacity:.35;cursor:not-allowed}
+.hacc .prin{border-color:var(--ink);font-weight:800}
