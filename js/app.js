@@ -10,6 +10,9 @@ const cap = s => (s || "").toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase
 // ---------------- Estado ----------------
 const S = { perfil: null, gente: {}, mode: "login", view: "prep", wview: "plan", cur: null, day: F.hoy(), pday: F.hoy(), pview: "dia", ajustes: {}, cache: {} };
 window.S = S;
+const verHoras = () => S.perfil?.rol !== "prep";               // los chicos no ven horas de nadie
+const hora = ts => verHoras() ? F.horaDe(ts) : "";
+const fechaHora = ts => verHoras() ? F.fechaHoraDe(ts) : "";
 const P = id => S.gente[id] || { nombre: "—", iniciales: "?" };
 const esAdmin = () => S.perfil?.rol === "admin";
 const puedeMarcar = () => ["admin", "prep"].includes(S.perfil?.rol);
@@ -36,11 +39,12 @@ function tareasDe(c) {
   if (c.repaso_de) return [{ b: "Repaso", items: [...REPASO.map((t, i) => ({ id: "r" + i, t })), ...(cargar100(c) ? [{ id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" }] : [])] }];
   return CHECKLIST.map((blk, bi) => {
     const items = [];
-    blk.items.forEach((t, i) => {
-      if (t === "Pegatina de combustible" && c.motor === "electrico") return;
-      const it = { id: "b" + bi + "-" + i, t }; if (t.startsWith("Tapones")) it.opt = "no_trae";
+    blk.items.forEach((t0, i) => { let t = t0;
+      if (/pegatina verde/i.test(t) && c.motor === "electrico") return;            // sin depósito
+      if (/depósito de gasolina \/ enchufe/i.test(t)) t = c.motor === "electrico" ? "Limpiar tapa del enchufe de carga" : c.motor === "enchufable" ? "Limpiar tapa del depósito y del enchufe de carga" : "Limpiar tapa del depósito de gasolina";
+      const it = { id: "b" + bi + "-" + i, t }; if (/tapones/i.test(t)) it.opt = "no_trae";
       items.push(it);
-      if (bi === 0 && i === 0 && isLC(c)) items.push({ id: "lc", t: "Rueda de repuesto Land Cruiser", x: "LC" });
+      if (bi === 0 && i === 1 && isLC(c)) items.push({ id: "lc", t: "Rueda de repuesto Land Cruiser", x: "LC" });
     });
     if (bi === 2) {
       if (cargar100(c)) items.splice(2, 0, { id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" });
@@ -191,18 +195,19 @@ async function renderFicha() {
   $("#root").innerHTML = `<div class="app ficha ${fin ? "fin" : ""}">${hdr(esExpo(c) ? "Repasar exposición" : c.modelo + " · " + c.cliente, "volver")}
   ${esExpo(c) ? "" : `<div class="docs">`}${esExpo(c) ? "" : c.doc_or ? `<button class="or" data-a="doc" data-p="${esc(c.doc_or)}">Ver OR</button>` : `<button class="off">Sin OR todavía</button>`}${esExpo(c) ? "" : c.doc_permiso ? `<button class="pe" data-a="doc" data-p="${esc(c.doc_permiso)}">Ver permiso</button>` : `<button class="off">Sin permiso todavía</button>`}${esExpo(c) ? "" : "</div>"}
   <div class="wrap">${etiquetas(c)}
-   ${fin ? `<div class="finbanner">✓ Terminado · ${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div>` : ""}
+   ${fin ? `<div class="finbanner">✓ Terminado · ${esc(P(c.fin_por).nombre)}${hora(c.fin_at) ? " · " + hora(c.fin_at) : ""}</div>` : ""}
    ${fl.length ? `<div class="avis" style="font-size:14px;margin:8px 0">Falta ${esc(fl.join(", "))}. El coche se termina y se entrega igual: queda apuntado en Pendientes.</div>` : ""}
    <div class="info" style="${esExpo(c) ? "display:none" : ""}"><div><small>${c.entrega_fecha ? "ENTREGA" : "PREPARAR"}</small><b>${c.entrega_fecha ? F.diaSemana(c.entrega_fecha).slice(0, 3) + " " + cuando(c) : F.corta(c.prep_dia)}</b></div><div><small>MATRÍCULA</small><b>${matHTML(c)}</b></div><div><small>Nº OR</small><b>${esc(c.or_num || "—")}</b></div><div><small>COMERCIAL</small><b>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</b></div></div>
    ${ks.length ? `<div class="key"><h4>OJO EN ESTE COCHE</h4>${ks.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
-   ${defs.map(d => `<div class="defect">${d.foto ? `<button class="ph" data-a="foto" data-p="${esc(d.foto)}">FOTO</button>` : ""}<div><b>Desperfecto</b> · ${esc(d.texto)}<br><small style="color:var(--mut)">${esc(P(d.creado_por).nombre)} · ${F.horaDe(d.creado_at)}</small></div></div>`).join("")}
+   ${defs.map(d => `<div class="defect">${d.foto ? `<button class="ph" data-a="foto" data-p="${esc(d.foto)}">FOTO</button>` : ""}<div><b>Desperfecto</b> · ${esc(d.texto)}<br><small style="color:var(--mut)">${esc(P(d.creado_por).nombre)}${hora(d.creado_at) ? " · " + hora(d.creado_at) : ""}</small></div></div>`).join("")}
    <div class="prog"><div class="bar ${s.p === 100 ? "full" : ""}"><i style="width:${s.p}%"></i></div><small>${s.d}/${s.t}</small></div>
+   ${esExpo(c) ? "" : `<div class="aviso-limpieza"><b>USAR PRODUCTOS ADECUADOS</b>NO REPASAR CON TRAPO MOJADO: ENSUCIA MÁS QUE LIMPIA</div>`}
    ${tareasDe(c).map(b => `<div class="block"><h3>${b.b}<span>${b.items.filter(t => M[t.id]).length}/${b.items.length}</span></h3>
      ${b.items.map(t => { const m = M[t.id], na = m && m.estado !== "hecho"; return `<div class="task ${m && !na ? "done" : ""} ${na ? (m.estado === "no_trae" ? "nt" : "na") : ""}" data-a="tarea" data-t="${t.id}">
        <div class="box">${m ? (na ? (m.estado === "no_trae" ? "–" : "!") : "✓") : ""}</div><div class="txt"><div class="t">${esc(t.t)}${t.x ? `<span class="x">${t.x}</span>` : ""}</div>${na ? `<div style="font-size:12px;color:var(--mut)">${m.estado === "no_trae" ? "No trae" : "Falta · apuntado en Pendientes"}</div>` : ""}</div>
-       ${m ? `<div class="who2">${av(m.por)}${F.horaDe(m.at)}</div>` : (t.opt && puedeMarcar() ? `<button class="mini" data-a="opt" data-t="${t.id}" data-o="${t.opt}">${t.opt === "falta" ? "Falta" : "No trae"}</button>` : "")}</div>`; }).join("")}
+       ${m ? `<div class="who2">${av(m.por)}${hora(m.at)}</div>` : (t.opt && puedeMarcar() ? `<button class="mini" data-a="opt" data-t="${t.id}" data-o="${t.opt}">${t.opt === "falta" ? "Falta" : "No trae"}</button>` : "")}</div>`; }).join("")}
    </div>`).join("")}
-   <div class="tip">Un trapo para cada cosa · nunca mojado</div>
+
   </div></div>
   ${puedeMarcar() ? `<div class="bottom"><button class="btn redf" data-a="desperfecto">Desperfecto</button><button class="btn go" ${s.p < 100 || c.fin_at ? "disabled" : ""} data-a="terminar">${c.fin_at ? "Terminado ✓" : "Terminar"}</button></div>` : ""}`;
 }
@@ -210,7 +215,7 @@ async function tocarTarea(tid) {
   if (!puedeMarcar()) return toast("Solo lectura");
   const { c, T } = S.cache.ficha; if (c.fin_at) return toast("Coche ya terminado");
   const m = marcasDe(c, T)[tid];
-  if (m) { if (m.por !== S.uid) return toast(`Ya lo marcó ${P(m.por).nombre} a las ${F.horaDe(m.at)}`); await intento(() => db.desmarcar(c.id, tid)); }
+  if (m) { if (m.por !== S.uid) return toast(`Ya lo marcó ${P(m.por).nombre}${hora(m.at) ? " a las " + hora(m.at) : ""}`); await intento(() => db.desmarcar(c.id, tid)); }
   else await intento(() => db.marcar(c.id, tid, "hecho"));
   renderFicha();
 }
@@ -252,8 +257,8 @@ function pendHTML({ PD, N, C }) {
     return `<div class="item ${p.cerrado ? "ok" : ""}"><div class="h"><div><div class="ptit">${acc ? "Falta" : "Desperfecto"}: ${esc(p.texto)}</div><div class="line"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b></div><div class="line">${c.entrega_fecha ? "Entrega " + cuando(c) : ""}${c.comercial ? " · " + esc(COMERCIALES[c.comercial] || c.comercial) : ""}</div></div>
     ${p.cerrado ? `<span class="badge b-ok">${esc(p.cerrado)}</span>` : ""}</div>
     ${p.foto ? `<button class="mini" data-a="foto" data-p="${esc(p.foto)}" style="margin-top:6px">Ver foto</button>` : ""}
-    ${notasP.length ? `<div class="log">${notasP.map(n => `<div>${esc(n.texto)}<br><small>${esc(P(n.por).nombre)} · ${F.fechaHoraDe(n.at)}</small></div>`).join("")}</div>` : ""}
-    ${p.cerrado ? `<div class="line" style="margin-top:6px">${esc(P(p.cerrado_por).nombre)} · ${F.fechaHoraDe(p.cerrado_at)}</div>` : puedeMarcar() ? `<div class="acts">${acc ? `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Montado">Montado</button><button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Entregado en mano">Entregado en mano</button>` : `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Reparado">Reparado</button>`}<button class="mini" data-a="notaP" data-id="${p.id}">Añadir nota</button></div>` : ""}</div>`; };
+    ${notasP.length ? `<div class="log">${notasP.map(n => `<div>${esc(n.texto)}<br><small>${esc(P(n.por).nombre)}${verHoras() ? " · " + F.fechaHoraDe(n.at) : ""}</small></div>`).join("")}</div>` : ""}
+    ${p.cerrado ? `<div class="line" style="margin-top:6px">${esc(P(p.cerrado_por).nombre)}${verHoras() ? " · " + F.fechaHoraDe(p.cerrado_at) : ""}</div>` : puedeMarcar() ? `<div class="acts">${acc ? `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Montado">Montado</button><button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Entregado en mano">Entregado en mano</button>` : `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Reparado">Reparado</button>`}<button class="mini" data-a="notaP" data-id="${p.id}">Añadir nota</button></div>` : ""}</div>`; };
   const A = PD.filter(p => !p.cerrado && p.tipo === "acc"), D = PD.filter(p => !p.cerrado && p.tipo === "def"), H = PD.filter(p => p.cerrado).slice(0, 30);
   return `<div class="howto">Cuando un accesorio falta o hay un desperfecto, el coche se termina y se entrega igual. Aquí queda apuntado hasta que se resuelva. Si hay un cambio (viene otro día, se lo has pasado a otro coche…), escríbelo con <b>Añadir nota</b>.</div>
   <div class="sec">Accesorios que faltan · ${A.length}</div>${A.map(it).join("") || '<div class="note">Nada pendiente</div>'}
@@ -263,12 +268,12 @@ function pendHTML({ PD, N, C }) {
 async function renderPendApp() { const d = await datosPend(); $("#root").innerHTML = `<div class="app">${hdr("Pendientes")}<div class="wrap">${pendHTML(d)}</div></div>`; }
 async function renderHistApp() {
   const desde = F.sumar(F.hoy(), -10), L = (await db.cochesTerminadosDesde(desde)).sort((a, b) => (b.fin_at || "").localeCompare(a.fin_at || ""));
-  $("#root").innerHTML = `<div class="app">${hdr("Historial")}<div class="wrap"><div class="sec">Terminados en los últimos 10 días</div>${L.map(c => `<div class="item ok" data-a="abrir" data-id="${c.id}"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div><div class="line">Preparado ${F.corta(c.prep_dia)}${c.entrega_fecha ? " · Entrega " + cuando(c) : ""}</div></div><div style="text-align:right"><span class="badge b-ok">Terminado</span><div class="line" style="justify-content:flex-end">${av(c.fin_por)} ${F.horaDe(c.fin_at)}</div></div></div></div>`).join("") || '<div class="note">Nada todavía</div>'}</div></div>`;
+  $("#root").innerHTML = `<div class="app">${hdr("Historial")}<div class="wrap"><div class="sec">Terminados en los últimos 10 días</div>${L.map(c => `<div class="item ok" data-a="abrir" data-id="${c.id}"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div><div class="line">Preparado ${F.corta(c.prep_dia)}${c.entrega_fecha ? " · Entrega " + cuando(c) : ""}</div></div><div style="text-align:right"><span class="badge b-ok">Terminado</span><div class="line" style="justify-content:flex-end">${av(c.fin_por)} ${hora(c.fin_at)}</div></div></div></div>`).join("") || '<div class="note">Nada todavía</div>'}</div></div>`;
 }
 
 // ---------------- WEB ----------------
 const MENU = () => S.perfil.rol === "admin"
-  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
+  ? { arriba: [["plan", "Planning"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
   : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning"]], abajo: [] };
 const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : '<i class="live off" title="Lavadero cerrado (trabaja L–V de 07 a 15h)"></i>';
 const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
@@ -285,7 +290,7 @@ async function renderWeb() {
   <nav>${M.arriba.map(navBtn).join("")}</nav>
   ${movil ? "" : `<nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? navBtn(["aj", "Ajustes"]) : ""}</nav>`}
   <button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button>`;
-  const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, hist: webHist, aj: webAjustes };
+  const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, homo: webHomo, hist: webHist, aj: webAjustes };
   const turno = S._turno = (S._turno || 0) + 1, vista = S.wview;
   let html; try { html = await vistas[vista](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
   if (turno !== S._turno) return;                  // llegó otra pantalla mientras tanto
@@ -332,7 +337,7 @@ async function webPlan() {
   S.cache.plan = { L };
   const sg = id => (SG.find(x => x.coche_id === id) || {}).valor || "ACTIVAR";
   const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
-  const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(c.chasis6 || "—")}</b></td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
+  const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(c.chasis6 || "—")}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
    <td data-l="Seguro">${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
    <td data-l="Observ.">${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td data-l="Preparación">${prepCell(c)}</td><td class="docsc" data-l="Documentos">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td class="pencell">${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
   const fe = estadoDia(S.pday);
@@ -351,6 +356,7 @@ async function webPlan() {
     const ficha = c => `<div class="fm"><div class="fm1"><b>${esc(c.entrega_hora || "")}h</b><span>${esc(c.modelo)}</span>${motorBadge(c)}${edit ? lapiz("editar", c.id) : ""}</div>
       <div class="fmc">${esc(c.cliente)}</div>
       <div class="fm2"><span>Bastidor <b>${esc(c.chasis6 || "—")}</b></span><span>Matrícula <b>${esc(c.matricula || "—")}</b></span><span>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</span></div>
+      <div class="fm4">${prepCell(c)} ${campaBadge(c)}</div>
       <div class="fm3">${botonDoc(c.doc_or, "Ver OR")}${botonDoc(c.doc_permiso, "Ver permiso")}</div></div>`;
     const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h) && !bloqueoEn(S.pday, h)); const bls = bloqueosDe(S.pday).filter(b => pm ? b.hasta > "14" : b.desde < "14");
       return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${bls.map(b => `<div class="fmb"><b>BLOQUEADO</b><span>${esc(b.motivo)} · ${b.desde}–${b.hasta}</span></div>`).join("")}${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
@@ -412,7 +418,7 @@ async function editarCita(id) {
   ${c.renting ? `<label class="chkl"><input type="checkbox" id="epost" ${c.paquete_postal ? "checked" : ""}> Paquete postal recibido (permiso y placas)</label>` : ""}
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="notas" value="${esc(c.notas || "")}">
   <div class="note" id="ep" style="margin-bottom:10px"></div>
-  <div class="two"><button class="btn grey" data-a="borrarCoche" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarCita" data-id="${id}">Guardar</button></div>`, true);
+  <div class="two"><button class="btn grey" data-a="quitarPlanning" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarCita" data-id="${id}">Guardar</button></div>`, true);
   avisoPrep("ed", "ep");
 }
 async function guardarCita(id) {
@@ -422,6 +428,32 @@ async function guardarCita(id) {
   if ($("#epost")) patch.paquete_postal = $("#epost").checked;
   if (c.fin_at && f !== c.entrega_fecha) { patch.repaso_de = c.prep_dia; patch.fin_at = null; patch.fin_por = null; }
   await intento(async () => { await db.cambiarCoche(id, patch); cerrar(); toast(patch.repaso_de ? "Guardado. Saldrá como SOLO REPASAR" : "Cita guardada"); render(); });
+}
+
+// ----- Campa (Excel de Antonio Garrido): ¿está el coche físicamente aquí? -----
+const campa = () => S.ajustes.campa || null;
+function enCampa(c) {
+  const k = campa(); if (!k || (!c.bastidor && !c.matricula)) return null;
+  if (c.bastidor && k.vins.some(v => v === c.bastidor || (c.bastidor.length >= 8 && v.endsWith(c.bastidor.slice(-8))))) return true;
+  if (c.matricula && k.mats.includes(c.matricula)) return true;
+  return false;
+}
+const campaBadge = c => { const e = enCampa(c); return e === null ? "" : e ? '<span class="badge b-campa">En campa</span>' : '<span class="badge b-nocampa">No está en campa</span>'; };
+async function subirCampa(f) {
+  await intento(async () => {
+    const XLSX = await new Promise((ok, ko) => { if (window.XLSX) return ok(window.XLSX); const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; sc.onload = () => ok(window.XLSX); sc.onerror = () => ko(new Error("no se pudo cargar el lector de Excel")); document.head.appendChild(sc); });
+    const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+    const vins = new Set(), mats = new Set();
+    wb.SheetNames.forEach(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false }).forEach(fila => fila.forEach(v => {
+      const t = String(v || "").toUpperCase().replace(/[\s.\-]/g, "");
+      (t.match(/[A-HJ-NPR-Z0-9]{17}/g) || []).forEach(x => vins.add(x));
+      (t.match(/\d{4}[BCDFGHJKLMNPRSTVWXYZ]{3}/g) || []).forEach(x => mats.add(x));
+    })));
+    if (!vins.size && !mats.size) throw new Error("no he encontrado bastidores ni matrículas en ese Excel");
+    const k = { at: new Date().toISOString(), vins: [...vins], mats: [...mats] };   // solo bastidores y matrículas, nada más
+    await db.guardarAjuste("campa", k); S.ajustes.campa = k;
+    toast(`Campa actualizada: ${vins.size} bastidores`); render();
+  }, "Excel de campa");
 }
 
 // ----- Citas pendientes -----
@@ -455,18 +487,22 @@ function posiblesDuplicados(L) {
 }
 async function webBandeja() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
-  const L = L0.filter(c => c.tipo !== "taxi").sort((a, b) => b.id - a.id);
+  const L = L0.filter(c => c.tipo !== "taxi" && !esExpo(c)).sort((a, b) => b.id - a.id);
+  const T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id));
+  const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ✓ ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<span class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}">${progreso(c, T).d ? "Preparando" : "Se prepara"} ${F.corta(c.prep_dia).slice(0, 5)}</span>` : `<button class="ghost prepb" data-a="prepararYa" data-id="${c.id}">Preparar ya</button>`;
+  const k = campa();
   const bolas = [...new Map(L.concat(prox).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a))).map(c => [c.id, c])).values()];
   S.cache.band = { L };
   const dups = posiblesDuplicados(L);
   const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
-  return `<div class="top"><h1>Citas pendientes</h1></div>${zonaDocs()}
+  return `<div class="top"><h1>Citas pendientes</h1><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
+  ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
   ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
   ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
-  ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Bastidor</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>Tipo</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th></th></tr>
-  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(c.chasis6 || "—")}</b></td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
+  ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>Tipo</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th>Lavado</th><th></th></tr>
+  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(c.chasis6 || "—")}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
   <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") + (c.matricula ? ` <small>${esc(c.matricula)}</small>` : "") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
-  <td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Quitar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
+  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button><button class="ghost" data-a="borrarCoche" data-id="${c.id}">Borrar</button></div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
 }
 function editarDatos(id) {
   const c = S.cache.band.L.find(x => x.id === id);
@@ -510,7 +546,9 @@ function citar(id) {
 }
 async function guardarCitar() {
   const f = $("#cd").value, same = $("#same").checked;
-  await intento(async () => { await db.cambiarCoche(S._cid, { entrega_fecha: f, entrega_hora: $("#ch").value, prep_dia: prepPara(f, same), notas: $("#notas").value.trim() }); cerrar(); S.pday = f; toast(`Citado el ${F.corta(f)}`); render(); });
+  const c = S.cache.band.L.find(x => x.id === S._cid), p = { entrega_fecha: f, entrega_hora: $("#ch").value, prep_dia: prepPara(f, same), notas: $("#notas").value.trim() };
+  if (c && c.fin_at) Object.assign(p, { repaso_de: c.prep_dia, fin_at: null, fin_por: null });   // ya estaba lavado: solo repaso
+  await intento(async () => { await db.cambiarCoche(S._cid, p); cerrar(); S.pday = f; toast(`Citado el ${F.corta(f)}${c && c.fin_at ? " · saldrá como SOLO REPASAR" : ""}`); render(); });
 }
 function entregaManual() {
   modal(`<h2>Cita manual</h2><p>Sin OR ni matrícula todavía. Cuando lleguen, se unen solas por el bastidor o por el nombre.</p>
@@ -769,6 +807,21 @@ function taxiYo(id) {
   modal(`<h2>La entrego yo</h2><p>Se añade también a tu planning de entregas.</p><div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("yd", F.laborableSiguiente(F.hoy()))}</div><div style="flex:1"><label>Hora</label>${horaSel("yh", "10:00")}</div></div>${btns("Guardar", "guardarTaxiYo")}`); S._tid = id;
 }
 
+// ----- Homologaciones de bola de remolque -----
+const PASOS_HOMO = [["ficha", "Ficha técnica"], ["manual", "Manual y guía de la bola"], ["certificado", "Certificado de taller"], ["enviado", "Enviado por la web"], ["conformidad", "Certificado de conformidad"], ["itv", "ITV pasada"]];
+async function webHomo() {
+  const L = (await db.cochesBola()).sort((a, b) => (a.entrega_fecha || "9").localeCompare(b.entrega_fecha || "9")), H = S.ajustes.homolog || {};
+  const hechos = c => PASOS_HOMO.filter(([k]) => (H[c.id] || {})[k]).length + (c.doc_permiso ? 1 : 0);
+  return `<div class="top"><h1>Homologaciones</h1></div>
+  <div class="note">Coches con bola de remolque que has marcado para homologar. Pronto la web elegirá la plantilla de la bola y redactará el certificado de taller; de momento, ve marcando cada paso.</div>
+  ${L.length ? L.map(c => `<div class="item homo"><div class="h"><div><div class="title" style="font-size:15px">${esc(c.modelo)} · ${esc(c.cliente)}</div>
+    <div class="line">Bastidor <b>${esc(c.chasis6 || "—")}</b> · Matrícula <b>${esc(c.matricula || "—")}</b>${c.entrega_fecha ? " · Entrega " + cuando(c) : " · Sin cita"}</div>
+    <div class="line">${esc((c.accesorios || []).filter(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a)).join(", "))}</div></div>
+    <div style="text-align:right"><span class="badge ${hechos(c) === PASOS_HOMO.length + 1 ? "b-ok" : "b-yel"}">${hechos(c)} de ${PASOS_HOMO.length + 1}</span></div></div>
+    <div class="pasos"><span class="paso ${c.doc_permiso ? "ok" : ""}">${c.doc_permiso ? "✓ " : ""}Permiso</span>${PASOS_HOMO.map(([k, t]) => `<button class="paso ${(H[c.id] || {})[k] ? "ok" : ""}" data-a="homoPaso" data-id="${c.id}" data-k="${k}">${(H[c.id] || {})[k] ? "✓ " : ""}${t}</button>`).join("")}</div>
+    <div class="acts2" style="margin-top:8px">${botonDoc(c.doc_permiso, "Ver permiso")}${botonDoc(c.doc_or, "Ver OR")}<button class="ghost" data-a="homoQuitar" data-id="${c.id}">Quitar</button></div></div>`).join("") : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
+}
+
 // ----- Historial (web) -----
 async function webHist() {
   const d = S.hday || F.hoy();
@@ -851,11 +904,22 @@ const A = {
   pv: e => { S.pview = e.dataset.v; render(); }, irdia: e => { S.pday = e.dataset.d; S.pview = "dia"; render(); },
   dmove: e => { const n = +e.dataset.n; if (Math.abs(n) === 7) S.pday = F.sumar(S.pday, n); else { let d = S.pday; do { d = F.sumar(d, n); } while (F.finde(d)); S.pday = d; } render(); },
   editar: e => editarCita(+e.dataset.id), guardarCita: e => guardarCita(+e.dataset.id),
-  borrarCoche: async e => { if (!confirmar("¿Quitar este coche? Se borrarán sus datos y tareas.")) return; await intento(() => db.borrarCoche(+e.dataset.id)); cerrar(); render(); },
+  quitarPlanning: async e => {
+    const id = +e.dataset.id, c = (S.cache.plan?.L || []).find(x => x.id === id) || await db.coche(id);
+    if (!confirmar("¿Quitar la cita? El coche vuelve a Citas pendientes" + (c.fin_at ? " marcado como lavado." : "."))) return;
+    await intento(async () => { await db.cambiarCoche(id, c.fin_at ? { entrega_fecha: null, entrega_hora: null } : { entrega_fecha: null, entrega_hora: null, prep_dia: null }); cerrar(); toast("Vuelve a Citas pendientes"); render(); });
+  },
+  prepararYa: e => { const id = +e.dataset.id, d0 = F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
+    modal(`<h2>Mandar a preparar</h2><p>Los chicos lo lavan y preparan, pero sigue pendiente de cita. Cuando lo cites, saldrá como SOLO REPASAR.</p><label>Día de preparación</label>${diaSel("pyd", d0)}${btns("Mandar a preparar", "guardarPrepararYa")}`); S._pyid = id; },
+  guardarPrepararYa: async () => { const d = $("#pyd").value; await intento(async () => { await db.cambiarCoche(S._pyid, { prep_dia: d }); cerrar(); toast(`Mandado a preparar el ${F.diaSemana(d).toLowerCase()} ${F.corta(d)}`); render(); }); },
+  borrarCoche: async e => { if (!confirmar("¿BORRAR este coche por completo? Desaparece de todas partes con sus tareas. Si solo quieres quitar la cita, usa el lápiz → Quitar del planning.")) return; await intento(() => db.borrarCoche(+e.dataset.id)); cerrar(); render(); },
   manual: entregaManual, guardarManual, citar: e => citar(+e.dataset.id), guardarCitar,
   editarDatos: e => editarDatos(+e.dataset.id), guardarDatos: e => guardarDatos(+e.dataset.id), unir: e => unir(+e.dataset.id, +e.dataset.b),
   instalar: async () => { if (!S._instalar) return; S._instalar.prompt(); await S._instalar.userChoice; S._instalar = null; render(); },
-  bola: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: e.dataset.v === "1" })); render(); },
+  bola: async e => { const si = e.dataset.v === "1"; await intento(() => db.cambiarCoche(+e.dataset.id, { bola_homologar: si })); toast(si ? "Añadido a Homologaciones" : "Sin homologación"); render(); },
+  homoPaso: async e => { const id = e.dataset.id, k = e.dataset.k, m = JSON.parse(JSON.stringify(S.ajustes.homolog || {})); m[id] = m[id] || {}; m[id][k] = m[id][k] ? null : F.hoy();
+    await intento(async () => { await db.guardarAjuste("homolog", m); S.ajustes.homolog = m; render(); }); },
+  homoQuitar: async e => { if (!confirmar("¿Quitar de Homologaciones?")) return; await intento(async () => { await db.cambiarCoche(+e.dataset.id, { bola_homologar: false }); render(); }); },
   wa: e => abrirWA(+e.dataset.id, e.dataset.t), copiarImg: e => copiarImg(e.dataset.m),
   guardarTel: async () => { const v = $("#nt").value.replace(/\s/g, ""); if (!movil(v)) return toast("Debe ser un móvil (6 o 7)"); await intento(() => db.cambiarCoche(S._wid, { telefono: v })); cerrar(); await render(); },
   taxiNuevo, guardarTaxi, taxiYo: e => taxiYo(+e.dataset.id),
@@ -905,6 +969,7 @@ document.addEventListener("change", e => {
     intento(async () => { await db.ponerSeguro(id, el.value); toast("Seguro: " + el.value); render(); });
   }
   if (el.id === "fdrop") procesarArchivos(leerYa([...el.files]));
+  if (el.id === "fcampa" && el.files[0]) subirCampa(el.files[0]);
   if (el.id === "dpick" && el.value) { S.pday = el.value; render(); }
   if (el.id === "apick" && el.value) { S.day = el.value < F.hoy() ? F.hoy() : el.value; render(); }
   if (el.id === "festSel") marcarFestivo(el.value);
@@ -935,6 +1000,20 @@ document.addEventListener("drop", e => {
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });
 $("#modal").addEventListener("click", e => { if (e.target.id === "modal") cerrar(); });
 
+// Atrás: gesto del móvil (Android) y deslizar desde el borde izquierdo (iPhone)
+function hayAtras() { return $("#visorx")?.classList.contains("on") || $("#modal").classList.contains("on") || S.cur || (S.mode === "w" && S.wview !== MENU().arriba[0][0]) || (S.mode === "m" && S.view !== "prep"); }
+function atras() {
+  if ($("#visorx")?.classList.contains("on")) return $("#visorx").classList.remove("on");
+  if ($("#modal").classList.contains("on")) return cerrar();
+  if (S.cur) { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; return render(); }
+  if (S.mode === "w" && S.wview !== MENU().arriba[0][0]) { S.wview = MENU().arriba[0][0]; return render(); }
+  if (S.mode === "m" && S.view !== "prep") { S.view = "prep"; return render(); }
+}
+history.replaceState({ raiz: true }, ""); history.pushState({ app: 1 }, "");
+addEventListener("popstate", () => { if (hayAtras()) { atras(); history.pushState({ app: 1 }, ""); } else history.back(); });
+let _tx = null, _ty = 0;
+addEventListener("touchstart", e => { const t = e.touches[0]; _tx = t.clientX < 24 ? t.clientX : null; _ty = t.clientY; }, { passive: true });
+addEventListener("touchend", e => { if (_tx === null) return; const t = e.changedTouches[0]; if (t.clientX - _tx > 70 && Math.abs(t.clientY - _ty) < 60 && hayAtras()) atras(); _tx = null; }, { passive: true });
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); S._instalar = e; const b = $(".instalar"); if (b) b.hidden = false; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 setInterval(() => { const b = document.querySelector('.side [data-k="vivo"]'); if (b) b.innerHTML = liveDot() + "En vivo"; }, 60000);

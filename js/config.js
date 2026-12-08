@@ -39,10 +39,10 @@ export const SEGUROS = ["ACTIVAR","ACTIVADO","ACTIVADO MM","ACTIVADO MAPFRE","NO
 export const RENTING = /KINTO|ARVAL|CAIXA/i;
 
 export const CHECKLIST = [
-  { b: "Exterior", items: ["Presión de neumáticos","Líquido limpiaparabrisas","Gomas, juntas e interior del capó","Techo y antenas","Llantas","Pasarruedas sin barro","Tapa depósito / enchufe"] },
-  { b: "Interior", items: ["Puesto del piloto","Aspirado total","Pedales","Posavasos","Quitar pegatinas","Retrovisor interior"] },
-  { b: "Preentrega", items: ["Pulir si hace falta","Pegatina de combustible","Sin testigos encendidos","Tapones en los bajos","Goterones","Alfombrillas","Cristales dentro y fuera"] },
-  { b: "Final", items: ["Matrículas con bastidor y colocadas","Caja regalo Toyota","Baliza V16","Papel en alfombrilla piloto","Neumáticos limpios con vinilo","Retirar plásticos y basura"] }
+  { b: "Limpieza exterior", items: ["Poner alfombrilla de papel en la campa","Revisar presión de neumáticos (OJO rueda de repuesto)","Rellenar líquido limpiaparabrisas","Repasar gomas y juntas de ventanas (OJO restos de Marcacar)","Limpiar techo y antena (OJO techos panorámicos: USAR BANCO)","Limpiar llantas","Quitar barro de pasarruedas","Limpiar depósito de gasolina / enchufe"] },
+  { b: "Limpieza interior", items: ["Limpiar sitio del conductor a fondo (marco de la puerta, bajos, roces del pie…)","Pedales limpios","Aspirado total","Posavasos","Quitar pegatinas","Retrovisor interior"] },
+  { b: "Preentrega", items: ["Hacer preentrega: revisar que no hay testigos encendidos","Pulir con producto y con máquina si es necesario","Poner pegatina verde en la tapa del depósito","Poner tapones en los bajos del coche cuando corresponda","Colocar alfombrillas y poner encima alfombrilla de papel","Repasar cristales por DENTRO y FUERA con CRISTASOL (OJO restos de pegatinas, chupones…)"] },
+  { b: "Final", items: ["Matrículas puestas y rectas","Repasar pasarruedas","Neumáticos limpios con vinilo","Repasar que no hay plásticos en cabeceros, visera parasol, pegatinas…","Caja regalo Toyota","Baliza V16"] }
 ];
 export const REPASO = ["Presión de neumáticos","Polvo exterior y goterones","Cristales dentro y fuera","Interior y aspirado rápido","Sin testigos encendidos","Matrículas colocadas","Caja regalo Toyota","Baliza V16","Papel en alfombrilla piloto"];
 

@@ -36,8 +36,9 @@ export async function cochesEntrega(desde, hasta) {
   return ok(await sb.from("coches").select("*").gte("entrega_fecha", desde).lte("entrega_fecha", hasta));
 }
 export async function cochesPorCitar() {
-  return ok(await sb.from("coches").select("*").is("entrega_fecha", null).is("prep_dia", null));
+  return ok(await sb.from("coches").select("*").is("entrega_fecha", null));
 }
+export async function cochesBola() { return ok(await sb.from("coches").select("*").eq("bola_homologar", true)); }
 export async function cochesTaxi() { return ok(await sb.from("coches").select("*").eq("tipo", "taxi")); }
 export async function cochesTerminadosDesde(desde) {
   return ok(await sb.from("coches").select("*").gte("prep_dia", desde).not("fin_at", "is", null));
