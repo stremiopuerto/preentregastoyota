@@ -290,3 +290,10 @@ export function leerCierre(texto) {
   const motor = /BZ4X|KWH|ELECTRIC|BEV/.test(u) ? "electrico" : /PLUG|PHEV/.test(u) ? "enchufable" : "normal";
   return { cliente, fecha, modelo, modeloTxt, bastidor: vin, motor };
 }
+
+// Primera página de un PDF pintada en un canvas (para sacar la firma y el sello de un escaneo)
+export async function pdfACanvas(buffer, escala = 3) {
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise, p = await doc.getPage(1), vp = p.getViewport({ scale: escala });
+  const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: vp }).promise; return c;
+}

@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1155,18 +1155,31 @@ async function docxCert(P, firma) {
 }
 // Firma y sello: la foto del folio se limpia (fondo transparente) y se recorta
 async function prepararFirma(file) {
-  const im = await createImageBitmap(file), k = Math.min(1, 1400 / Math.max(im.width, im.height));
-  const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
-  const x = c.getContext("2d"); x.drawImage(im, 0, 0, c.width, c.height); const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  // 1) Origen: foto/escaneo en imagen o PDF escaneado (se pinta la primera página)
+  let src;
+  if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name)) src = await pdfACanvas(await file.arrayBuffer(), 3);
+  else { const im = await createImageBitmap(file), k = Math.min(1, 3600 / Math.max(im.width, im.height)); src = document.createElement("canvas"); src.width = Math.round(im.width * k); src.height = Math.round(im.height * k); src.getContext("2d").drawImage(im, 0, 0, src.width, src.height); }
+  const W = src.width, H = src.height, sx = src.getContext("2d"), d = sx.getImageData(0, 0, W, H), p = d.data;
   const lum = i => 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2], muestras = [];
   for (let i = 0; i < p.length; i += 4 * 97) muestras.push(lum(i)); muestras.sort((a, b) => a - b);
   const fondo = muestras[Math.floor(muestras.length * 0.6)], corte = fondo - 45, lleno = fondo - 110;   // el papel es lo más abundante
-  let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
-  for (let i = 0; i < p.length; i += 4) { const l = lum(i), a = l >= corte ? 0 : l <= lleno ? 255 : Math.round((corte - l) / (corte - lleno) * 255); p[i + 3] = a;
-    if (a > 60) { const q = i / 4, px = q % c.width, py = (q / c.width) | 0; if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; } }
-  x.putImageData(d, 0, 0); if (x1 <= x0) throw new Error("No veo la firma en la foto");
-  const m = 12; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
-  const o = document.createElement("canvas"); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext("2d").drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  // 2) Mapa de tinta en celdas de 16 px y el grupo de tinta más grande (descarta motas sueltas del escáner)
+  const T = 16, cw = Math.ceil(W / T), ch = Math.ceil(H / T), cel = new Uint32Array(cw * ch);
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) { const i = (y * W + x) * 4; if (lum(i) < corte) cel[((y / T) | 0) * cw + ((x / T) | 0)]++; }
+  const visto = new Uint8Array(cw * ch); let mejor = null;
+  for (let k = 0; k < cel.length; k++) { if (cel[k] < 3 || visto[k]) continue;
+    const pila = [k], g = { x0: cw, y0: ch, x1: 0, y1: 0, tinta: 0 }; visto[k] = 1;
+    while (pila.length) { const q = pila.pop(), qx = q % cw, qy = (q / cw) | 0; g.tinta += cel[q]; g.x0 = Math.min(g.x0, qx); g.x1 = Math.max(g.x1, qx); g.y0 = Math.min(g.y0, qy); g.y1 = Math.max(g.y1, qy);
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const nx = qx + dx, ny = qy + dy; if (nx < 0 || ny < 0 || nx >= cw || ny >= ch) continue; const n = ny * cw + nx; if (!visto[n] && cel[n] >= 3) { visto[n] = 1; pila.push(n); } } }
+    if (!mejor || g.tinta > mejor.tinta) mejor = g; }
+  if (!mejor) throw new Error("No veo la firma en el documento");
+  const m = 20, x0 = Math.max(0, mejor.x0 * T - m), y0 = Math.max(0, mejor.y0 * T - m), x1 = Math.min(W, (mejor.x1 + 1) * T + m), y1 = Math.min(H, (mejor.y1 + 1) * T + m);
+  // 3) Recorte con fondo transparente (la tinta conserva su color) y tamaño final razonable
+  const k = Math.min(1, 1400 / Math.max(x1 - x0, y1 - y0)), o = document.createElement("canvas"); o.width = Math.round((x1 - x0) * k); o.height = Math.round((y1 - y0) * k);
+  const ox = o.getContext("2d"); ox.imageSmoothingQuality = "high"; ox.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, o.width, o.height);
+  const od = ox.getImageData(0, 0, o.width, o.height), q = od.data;
+  for (let i = 0; i < q.length; i += 4) { const l = 0.299 * q[i] + 0.587 * q[i + 1] + 0.114 * q[i + 2]; q[i + 3] = l >= corte ? 0 : l <= lleno ? 255 : Math.round((corte - l) / (corte - lleno) * 255); }
+  ox.putImageData(od, 0, 0);
   return await new Promise(ok => o.toBlob(ok, "image/png"));
 }
 const homo = id => (S.ajustes.homolog || {})[id] || {};
@@ -1266,7 +1279,7 @@ async function webAjustes() {
   <label>Enlace del vídeo de la app</label><input id="ajv" value="${esc(a.video || "")}" placeholder="https://…"><button class="mini dark" data-a="guardarAj">Guardar</button></div>
   <div class="sec">Encuesta</div><div class="item"><textarea id="aje" style="min-height:160px">${esc(a.txt_enc || TXT_ENCUESTA)}</textarea><button class="mini dark" data-a="guardarAj">Guardar</button></div></div>
   <div><div class="sec">Guía e infografía por modelo</div><div class="item">${ms.map(m => `<label>${m}</label><div class="two"><input class="ajg" data-m="${m}" value="${esc((a.guias || {})[m] || "")}" placeholder="Enlace https://…"><label class="ghost" style="flex:none">${(a.imgs || {})[m] ? "Cambiar imagen" : "Subir imagen"}<input type="file" accept="image/*" data-m="${m}" class="ajimg" style="display:none"></label></div>`).join("")}<button class="mini dark" data-a="guardarAj">Guardar</button></div>
-  <div class="sec">Firma y sello del Cert. taller</div><div class="item"><div class="manrow"><span>${a.firma ? "Se pone sola en cada certificado (PDF y Word). Guardada en privado." : "Haz una foto o escaneo del folio con la firma y el sello de Mario. Limpio el fondo y la recorto sola."}</span>${a.firma ? '<button class="vdoc ok" data-a="verFirma">Ver</button>' : ""}<label class="ghost">${a.firma ? "Cambiar" : "Subir"}<input type="file" id="ffirma" accept="image/*" style="display:none"></label></div></div>
+  <div class="sec">Firma y sello del Cert. taller</div><div class="item"><div class="manrow"><span>${a.firma ? "Se pone sola en cada certificado (PDF y Word). Guardada en privado." : "Sube el escaneo (PDF) o una foto del folio con la firma y el sello. Limpio el fondo y la recorto sola."}</span>${a.firma ? '<button class="vdoc ok" data-a="verFirma">Ver</button>' : ""}<label class="ghost">${a.firma ? "Cambiar" : "Subir"}<input type="file" id="ffirma" accept="image/*,application/pdf" style="display:none"></label></div></div>
   <div class="sec">Manuales de bolas (se suben una vez)</div><div class="item"><div class="manrow"><span>Puedes seleccionar todos a la vez: los reconozco por el número AIM.</span><label class="ghost">Subir varios<input type="file" id="fmanuales" accept="application/pdf" multiple style="display:none"></label></div>${BOLAS.map(b => `<div class="manrow"><span><b>${b.ref}</b> · ${esc(b.clase)} · ${b.aim}</span>${(a.manuales || {})[b.ref] ? `<button class="vdoc ok" data-a="doc" data-p="${esc(a.manuales[b.ref])}">Ver</button>` : ""}<label class="ghost">${(a.manuales || {})[b.ref] ? "Cambiar" : "Subir"}<input type="file" class="fmanual" data-ref="${b.ref}" accept="application/pdf" style="display:none"></label></div>`).join("")}</div>
   <div class="sec">Equipo</div><div class="item">${Object.values(S.gente).map(p => `<div class="line"><b>${esc(p.nombre)}</b> · ${p.rol}</div>`).join("")}<div class="note" style="margin-top:8px">Para añadir a alguien: créalo en Supabase (Authentication → Users) y asígnale el rol con SQL, como hicimos con Varu.</div></div></div></div>`;
 }
