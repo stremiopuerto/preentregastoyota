@@ -256,7 +256,7 @@ export function leerOR(paginas) {
   if (/MALAVER/i.test(t)) tipo = "taxi";
   if (!comercial) comercial = detectarComercial(t.toUpperCase());
   const bola = accesorios.some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a));
-  const telefono = ((t.match(/\+?34\s?([6-9](?:\s?\d){8})/) || [])[1] || "").replace(/\s/g, "");
+  const telefono = leerTelefono(t);
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
   return { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
 }
@@ -324,4 +324,18 @@ export async function numerosPorPagina(buffer, progreso = () => {}) {
     w = w || await trabajadorOCR(); out.push(num((await w.recognize(cab)).data.text));
   }
   return out;
+}
+
+// Teléfono del cliente: con o sin +34, con espacios, puntos o guiones. Nunca los del concesionario ni un DNI.
+const TEL_CASA = ["955440423", "955982215"];
+export function leerTelefono(t) {
+  let txt = t; for (let i = 0; i < 3; i++) txt = txt.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0");
+  const cands = [];
+  const re = /(?:\+\s?3\s?4|\b0{0,2}34)?[\s.\-]*([6-9](?:[\s.\-]?\d){8})(?![\dA-Z])/g; let m;
+  while ((m = re.exec(txt))) { const n = m[1].replace(/\D/g, ""); if (n.length === 9 && !TEL_CASA.includes(n)) cands.push({ n, pos: m.index, prefijo: /\+|34/.test(m[0].slice(0, m[0].indexOf(m[1].charAt(0)) + 1)) }); }
+  if (!cands.length) return "";
+  const lab = [...txt.matchAll(/TEL[EÉ]FONO/gi)].map(x => x.index);
+  const cerca = c => lab.some(p => c.pos > p && c.pos - p < 220);
+  const pick = cands.find(c => c.prefijo) || cands.find(cerca) || cands.find(c => /^[67]/.test(c.n)) || cands[0];
+  return pick.n;
 }
