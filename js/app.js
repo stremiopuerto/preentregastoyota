@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas, numerosPorPagina } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -712,6 +712,20 @@ async function procesarArchivos(lista) {
       } else files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
     catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo abrir. Guárdalo en el Escritorio y arrástralo desde allí." }); }
   }
+  // Un escaneo con varias OR dentro se separa en una OR por archivo (por el nº de OR de cada página)
+  for (let k = files.length - 1; k >= 0; k--) {
+    const f = files[k]; let nums;
+    try { nums = await numerosPorPagina(await f.arrayBuffer(), t => modal(`<h2>Preparando el escaneo</h2><div class="cargando"><i></i><div><b>${esc(f.name)}</b><br><span>${esc(t)}</span></div></div>`)); } catch (e) { console.error(e); continue; }
+    if (!nums) continue;
+    const grupos = []; nums.forEach((n, i) => { const g = grupos[grupos.length - 1]; if (!g || (n && g.n && n !== g.n)) grupos.push({ n, pags: [i] }); else { g.pags.push(i); if (!g.n) g.n = n; } });
+    if (grupos.length < 2) continue;
+    const { PDFDocument } = await pdfLib(), orig = await PDFDocument.load(await f.arrayBuffer()), partes = [];
+    for (const g of grupos) { const d = await PDFDocument.create(); (await d.copyPages(orig, g.pags)).forEach(pg => d.addPage(pg)); const b = await d.save();
+      partes.push({ name: `OR ${g.n || "sin número"} (${f.name})`, n: g.n, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) }); }
+    files.splice(k, 1, ...partes);
+  }
+  // La misma OR repetida en el lote (p. ej. dos escaneos que se solapan): se lee una sola vez
+  { const vistos = new Set(); for (let k = 0; k < files.length; k++) { const n = files[k].n; if (!n) continue; if (vistos.has(n)) { hechos.push({ ok: true, titulo: `OR ${n}`, txt: "Repetida en el lote: ya se ha leído una vez" }); files.splice(k--, 1); } else vistos.add(n); } }
   const estado = (i, txt) => modal(`<h2>Leyendo documentos</h2><div class="cargando"><i></i><div><b>${i + 1} de ${files.length} · ${esc(files[i].name)}</b><br><span>${esc(txt)}</span></div></div>`);
   for (let i = 0; i < files.length; i++) {
     const f = files[i];

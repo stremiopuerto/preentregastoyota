@@ -166,21 +166,26 @@ export function leerOR(paginas) {
   // Página buena: la primera con "BASTIDOR"
   let idx = paginas.findIndex(p => /BASTIDOR/i.test(p));
   if (idx < 0) idx = 0;
-  const t = paginas[idx];
+  // Escaneos: quita las rayas «|» del reconocimiento al principio de línea y normaliza «MARCA = MODELO»
+  const t = paginas[idx].replace(/^[\s|¦!¡]+(?=\S)/gm, "").replace(/MARCA\s*[=—–]\s*MODELO/gi, "MARCA - MODELO").replace(/NOMBRE\s*[=—–]\s*APELLIDOS/gi, "NOMBRE - APELLIDOS");
   const or_num = (t.match(/TDN-?\s?\d{2}\s+(\d{4,6})/) || [])[1] || "";
   const bastidor = buscarBastidor(t) || buscarBastidor(paginas.join("\n"));
   // Cliente: "contacto de referencia" (OR de taller) o el primer cliente. La línea buena es "Nombre - Dirección, CP - Pueblo"
   let cliente = "";
   const ref = t.split(/contacto de referencia\)?/i)[1];
-  const zona = (ref || t.split(/NOMBRE\s*-\s*APELLIDOS[^\n]*\n/i)[1] || "").split("\n").slice(0, 8);
-  const lineaCli = zona.find(l => /\s-\s.*\d{5}/.test(l) && !/^(MATR|FECHA|NOMBRE|E-MAIL)/i.test(l.trim())) || zona.find(l => l.trim() && !/^(MATR|FECHA|NOMBRE|E-MAIL|NOMBRE)/i.test(l.trim())) || "";
-  cliente = lineaCli.trim().replace(/^(Sr[a]?\.?|D\.|Dña\.?|FA)\s+/i, "").split(/\s+-\s+/)[0].trim();
+  const zona = (ref || t.split(/NOMBRE\s*-\s*APELLIDOS[^\n]*\n/i)[1] || t.split(/\nCLIENTE\s*\n/)[1] || "").split("\n").slice(0, 8);
+  // Fuera cabeceras, correos, teléfonos y DNI (en los escaneos el reconocimiento a veces los mezcla)
+  const malaLinea = l => /^(MATR|FECHA|NOMBRE|E-?MAIL|TEL[EÉ]FONO|DNI)/i.test(l.trim()) || /APELLIDOS|DIRECCI[OÓ]N\b|C[OÓ]DIGO POSTAL|@|\.(COM|ES|ORG|NET)\b|WWW\.|\+34|\b\d{8}[A-Z]\b/i.test(l);
+  const lineaCli = zona.find(l => /\s[-–]\s.*\d{5}/.test(l) && !malaLinea(l)) || zona.find(l => l.trim().length > 3 && !malaLinea(l)) || "";
+  cliente = lineaCli.trim().replace(/^(Sr[a]?\.?|D\.|Dña\.?|FA)\s+/i, "").split(/\s+[-–]\s+|\.-\s*/)[0].replace(/[\s.,;:|-]+$/, "").trim();
   if (!cliente) { const m = t.match(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,4}?)\s+Toyota\b/m); if (m) cliente = m[1]; }   // hoja resumen
   const sinCliente = /HISPALJARAFE|NIMO GORDILLO/i.test(cliente);
   if (sinCliente) cliente = "";
   // Modelo y versión
-  const mv = (t.split(/MARCA\s*-\s*MODELO\s*-\s*VERSI[OÓ]N[^\n]*\n/i)[1] || "").split("\n").slice(0, 3).join(" ");
-  const modeloTxt = mv || (t.match(/Toyota\s+(?:Toyota\s+)?[A-Z][^\n]{0,120}(?:\n[^\n]{0,80})?/) || [""])[0];
+  const zonaV = (t.split(/MARCA\s*-\s*MODELO\s*-\s*VERSI[OÓ]N[^\n]*\n/i)[1] || t.split(/VEH[IÍ]CULO\s*\n/i)[1] || "").split("\n").slice(0, 8);
+  const lineaV = zonaV.find(l => /\b(MY|NG|MC)\d{2}\b/.test(l) && /Toyota|Hybrid|e-CVT|Suv|CV\b|Diesel|Plug|Electric|Pick/i.test(l)) || zonaV.find(l => /\bToyota\s+(?!Toyota\b)[A-Z]/.test(l));
+  const mv = lineaV || (zonaV.length ? zonaV.slice(0, 3).join(" ") : "");
+  const modeloTxt = ((mv.match(/Toyota|Hybrid|CVT|Suv|Diesel|Plug|Electric/i) ? mv : "") || (t.match(/Toyota\s+(?:Toyota\s+)?[A-Z][^\n]{0,120}(?:\n[^\n]{0,80})?/) || [""])[0]).replace(/\bRAV[A]\b/g, "RAV4");
   const modelo = modeloNormal(modeloTxt);
   let motor = "normal", motorSeguro = false;
   if (/PLUG-?IN|PHEV/i.test(modeloTxt)) { motor = "enchufable"; motorSeguro = true; }
@@ -188,7 +193,7 @@ export function leerOR(paginas) {
   if (motor === "normal" && /HYBRID|H[IÍ]BRIDO|HEV|GASOLINA|DI[EÉ]SEL|D-4D/i.test(modeloTxt)) motorSeguro = true;
   // ---- Operaciones ----
   const L = t.split("\n").map(l => l.trim()).filter(Boolean);
-  const esCab = l => /N.{0,3}OPERACI[OÓ0]N/i.test(l) && !/DETALLES/i.test(l);
+  const esCab = l => (/N.{0,3}OPERACI[OÓ0]N/i.test(l) || /^\S{0,2}\s*OPERACI[OÓ0]N\b/i.test(l)) && !/DETALLES/i.test(l);
   const esMDO = l => /^M\s*[|l1I]?\s*MD[O0]\b/i.test(l) || /^MD[O0]\b/i.test(l) || /^M\s*[|l1I]?\s*Mano de obra/i.test(l);
   const esFinOp = l => /Total\s+Imponible\s+Opera/i.test(l);
   const esTotal = l => /Total\s+Imponible|^TOTAL\b|BASE IMPONIBLE/i.test(l);
@@ -227,6 +232,7 @@ export function leerOR(paginas) {
   const nOps = ops.length;
   let comercial = "", tipo = "entrega", marcacar = false;
   const accesorios = [];
+  const asesor = ((t.match(/ASESOR DE SERVICIO:?[^\n]*\n\s*([A-ZÁÉÍÓÚÑa-záéíóúñ]+\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+)/i) || [])[1] || "").toLowerCase();
   const items = ops.flatMap(o => /PREENTREGA|PREPARACI[OÓ]N/i.test(o) ? [o] : partes(o));
   items.forEach(o => {
     const u = o.toUpperCase();
@@ -240,6 +246,10 @@ export function leerOR(paginas) {
       return;
     }
     if (/MARCACAR/.test(u)) { marcacar = true; return; }
+    const lim = o.replace(/\b(UD[S5]\.?|PRECIO|DTO-?PROMO|MANO DE OBRA|MDO)\b.*$/i, "").replace(/\s*[|¦!¡]\s*/g, " ").replace(/^(ACCESORIO|ACC)\s*\d*\s*[:¡!|.\-]*\s*/i, "").replace(/^OPERACI[OÓ0]N\s+/i, "").replace(/\s{2,}/g, " ").trim();
+    const mitad = lim.length / 2, lim2 = lim.length % 2 === 0 || true ? (lim.slice(0, Math.floor(mitad)).trim().toLowerCase() === lim.slice(Math.ceil(mitad)).trim().toLowerCase() ? lim.slice(0, Math.floor(mitad)).trim() : lim) : lim;
+    if ((asesor && lim2.toLowerCase().startsWith(asesor)) || /\btotal\b|registro (especial|mercantil)|inscrita|inscripci[oó]n|\bhoja\s+se\b|\bfolio\b|C\.?I\.?F\b|imponible/i.test(lim2) || (lim2.match(/[A-Za-zÁÉÍÓÚÑáéíóúñ]/g) || []).length < 5 || !/[A-Za-zÁÉÍÓÚÑáéíóúñ]{4,}/.test(lim2)) return;
+    o = lim2;
     const a = o.charAt(0) + o.slice(1).toLowerCase();
     if (!accesorios.some(x => x.toLowerCase() === a.toLowerCase())) accesorios.push(a);
   });
@@ -296,4 +306,22 @@ export async function pdfACanvas(buffer, escala = 3) {
   const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise, p = await doc.getPage(1), vp = p.getViewport({ scale: escala });
   const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: vp }).promise; return c;
+}
+
+// Nº de OR de cada página (para separar un escaneo con varias OR dentro). Lee solo la cabecera de cada página.
+export async function numerosPorPagina(buffer, progreso = () => {}) {
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise;
+  if (doc.numPages < 2) return null;
+  const num = t => ((t.replace(/[Oo]/g, "0").match(/TDN-?\s?\d{2}[^0-9\n]{0,4}(\d{4,6})/) || [])[1] || "");
+  const out = []; let w = null;
+  for (let n = 1; n <= doc.numPages; n++) {
+    progreso(`Buscando las OR del escaneo: página ${n} de ${doc.numPages}`);
+    const p = await doc.getPage(n), tc = await p.getTextContent(), txt = lineasDePagina(tc.items).join("\n");
+    if (txt.replace(/\s/g, "").length > 80) { out.push(num(txt)); continue; }
+    const vp = p.getViewport({ scale: 2.2 }), c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
+    const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: ctx, viewport: vp }).promise;
+    const cab = document.createElement("canvas"); cab.width = c.width; cab.height = Math.round(c.height * 0.3); cab.getContext("2d").drawImage(c, 0, 0);
+    w = w || await trabajadorOCR(); out.push(num((await w.recognize(cab)).data.text));
+  }
+  return out;
 }
