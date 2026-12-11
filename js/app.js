@@ -317,7 +317,7 @@ const MOTOR = { normal: "Gasolina / híbrido", enchufable: "Enchufable (PHEV)", 
 const motorBadge = c => dudoso(c) ? '<span class="badge b-yel" title="La OR no aclara si es enchufable o eléctrico">¿PHEV / BEV?</span>' : c.motor === "enchufable" ? '<span class="badge b-phev">PHEV</span>' : c.motor === "electrico" ? '<span class="badge b-bev">BEV</span>' : "";
 const tipoTxt = t => (TIPOS.find(x => x[0] === t) || [t, t || "VN"])[1];
 const botonDoc = (p, t) => p ? `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">${t}</button>` : `<span class="vdoc no">${t}</span>`;
-const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><b>Subir OR y permisos</b> · arrástralos aquí o pulsa para elegirlos<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`;
+const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><b>Subir OR y permisos</b> · arrástralos aquí o pulsa para elegirlos<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`;
 
 // ----- Planning -----
 const estadoDia = d => F.finde(d) ? "finde" : F.festivo(d);   // null | finde | completo | mañana | tarde
@@ -331,7 +331,7 @@ async function webPlan() {
   const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost bloqb" data-a="bloquear">Bloquear horas</button><button class="ghost expob" data-a="repExpo">+ Repasar exposición</button><button class="ghost sinb" data-a="sinEntrega">+ Preparar sin entrega</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
   const movil = innerWidth < 760;
   const headM = `<div class="mhead"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>
-    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn" data-a="sinEntrega">Sin entrega</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
+    ${edit ? `<div class="macc"><label class="mbtn" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label><button class="mbtn" data-a="repExpo">Exposición</button><button class="mbtn" data-a="sinEntrega">Sin entrega</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
   const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
   if (S.pview === "sem" && movil) {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
@@ -683,10 +683,33 @@ function porFileReader(f) { return new Promise((ok, ko) => { const r = new FileR
 function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arrayBuffer().then(ok, ko), ko) : ko(new Error("sin entrada"))); }
 const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
 const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
+// Abre un .zip en el navegador (sin librerías) y devuelve los PDF que contiene
+async function abrirZip(buf) {
+  const v = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+  if (e < 0) throw new Error("ZIP dañado");
+  const n = v.getUint16(e + 10, true); let p = v.getUint32(e + 16, true); const out = [];
+  for (let i = 0; i < n; i++) {
+    const metodo = v.getUint16(p + 10, true), tam = v.getUint32(p + 20, true), ln = v.getUint16(p + 28, true), lx = v.getUint16(p + 30, true), lc = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
+    const nombre = dec.decode(u8.subarray(p + 46, p + 46 + ln)); p += 46 + ln + lx + lc;
+    if (!/\.pdf$/i.test(nombre) || /(^|\/)(__MACOSX|\.)/.test(nombre)) continue;
+    const ini = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true), datos = u8.slice(ini, ini + tam);
+    let bytes;
+    if (metodo === 0) bytes = datos;
+    else if (metodo === 8) bytes = new Uint8Array(await new Response(new Blob([datos]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+    else continue;
+    out.push({ name: nombre.split("/").pop(), buf: bytes.buffer });
+  }
+  return out;
+}
 async function procesarArchivos(lista) {
   const files = [], hechos = [];
   for (const f of lista) {
-    try { const buf = await f.lectura; files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
+    try { const buf = await f.lectura, b = new Uint8Array(buf);
+      if (b[0] === 0x50 && b[1] === 0x4B && b[2] === 0x03 && b[3] === 0x04) {          // ZIP: se abre y se leen los PDF de dentro
+        const dentro = await abrirZip(buf); if (!dentro.length) hechos.push({ ok: false, nombre: f.name, txt: "El ZIP no tiene ningún PDF dentro." });
+        dentro.forEach(x => files.push({ name: x.name, arrayBuffer: async () => x.buf.slice(0) }));
+      } else files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
     catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo abrir. Guárdalo en el Escritorio y arrástralo desde allí." }); }
   }
   const estado = (i, txt) => modal(`<h2>Leyendo documentos</h2><div class="cargando"><i></i><div><b>${i + 1} de ${files.length} · ${esc(files[i].name)}</b><br><span>${esc(txt)}</span></div></div>`);
@@ -960,7 +983,7 @@ async function webTaxis() {
   const cuerpo = grupos.map(g => { const G = L.filter(c => etapaTaxi(c) === g).sort((a, b) => (a.prep_dia || a.creado_at || "").localeCompare(b.prep_dia || b.creado_at || "")); if (!G.length) return "";
     return `<div class="sec">${ETAPAS_TAXI[g][0]} · ${G.length}${ETAPAS_TAXI[g][1] ? ` <small style="text-transform:none;font-weight:500">— ${ETAPAS_TAXI[g][1]}</small>` : ""}</div><div class="day"><table>${cab}${G.map(fila).join("")}</table></div>`; }).join("");
   return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a taxis en curso" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
-  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí CIERRES, OR y DOCU</b> · arrástralos o pulsa (varios a la vez) · cada uno va solo a su taxi por el bastidor<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
+  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí CIERRES, OR y DOCU</b> · arrástralos o pulsa (varios a la vez) · cada uno va solo a su taxi por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`}
   ${nt && !ent ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
   ${cuerpo || `<div class="empty"><b>${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</b></div>`}`;
 }
@@ -1236,7 +1259,7 @@ async function webHomo() {
 `}
     </div></div>`; };
   return `<div class="top"><h1>${hist ? "Historial de homologaciones" : "Homologaciones"}</h1><button class="ghost" data-a="homoHist">${hist ? "← Volver a pendientes" : `Historial de homologaciones (${nHist})`}</button></div>
-  ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf" multiple style="display:none"></label>`}
+  ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`}
   ${L.length ? L.map(tarjeta).join("") : hist ? `<div class="empty"><b>Todavía no hay homologaciones completadas</b></div>` : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando la OR diga «requiere homologación» o contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
 }
 
@@ -1490,7 +1513,7 @@ A.guardarSeg = async () => { const v = $("#so").value.trim(); if (v) await inten
 // Pegar con Ctrl+V adjuntos copiados (Outlook: clic derecho en el adjunto → Copiar)
 document.addEventListener("paste", e => {
   if (!["band", "plan"].includes(S.wview) || S.mode !== "w" || $("#modal").classList.contains("on")) return;
-  const fs = [...(e.clipboardData?.files || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === "application/pdf");
+  const fs = [...(e.clipboardData?.files || [])].filter(f => /\.(pdf|zip)$/i.test(f.name) || /pdf|zip/.test(f.type));
   if (!fs.length) return toast("No he recibido ningún PDF al pegar");
   e.preventDefault(); procesarArchivos(leerYa(fs));
 });
@@ -1503,8 +1526,8 @@ document.addEventListener("drop", e => {
   // Outlook entrega el adjunto como archivo temporal: hay que leerlo YA, dentro de este mismo evento
   if (dt.items && dt.items.length) for (const it of dt.items) { if (it.kind === "file") { const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; const f = it.getAsFile(); if (f) { fs.push(f); ents.push(en); } } }
   if (!fs.length) fs.push(...dt.files);
-  const ok = fs.map((f, i) => /\.pdf$/i.test(f.name) || f.type === "application/pdf" ? i : -1).filter(i => i >= 0);
-  if (!ok.length) return toast(fs.length ? "Solo se aceptan PDF" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
+  const ok = fs.map((f, i) => /\.(pdf|zip)$/i.test(f.name) || /pdf|zip/.test(f.type) ? i : -1).filter(i => i >= 0);
+  if (!ok.length) return toast(fs.length ? "Solo se aceptan PDF o ZIP" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
   procesarArchivos(leerYa(ok.map(i => fs[i]), ok.map(i => ents[i])));
 });
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });
