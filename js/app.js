@@ -8,7 +8,7 @@ const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const cap = s => (s || "").toLowerCase().replace(/(^|\s)\S/g, x => x.toUpperCase());
 
 // ---------------- Estado ----------------
-const S = { perfil: null, gente: {}, mode: "login", view: "prep", wview: "plan", cur: null, day: F.hoy(), pday: F.hoy(), pview: "dia", ajustes: {}, cache: {} };
+const S = { perfil: null, gente: {}, mode: "login", view: "prep", wview: "plan", cur: null, day: F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy()), pday: F.hoy(), pview: "dia", ajustes: {}, cache: {} };
 window.S = S;
 const verHoras = () => S.perfil?.rol !== "prep";               // los chicos no ven horas de nadie
 const hora = ts => verHoras() ? F.horaDe(ts) : "";
@@ -19,8 +19,14 @@ const puedeMarcar = () => ["admin", "prep"].includes(S.perfil?.rol);
 
 // ---------------- Utilidades de interfaz ----------------
 function toast(t) { const e = $("#toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast._t); toast._t = setTimeout(() => e.style.display = "none", 2800); }
-function modal(html, big) { $("#sheet").className = "sheet" + (big ? " big" : ""); $("#sheet").innerHTML = html; $("#modal").classList.add("on"); }
-function cerrar() { $("#modal").classList.remove("on"); }
+function modal(html, big) { $("#sheet").className = "sheet" + (big ? " big" : ""); $("#sheet").innerHTML = html; $("#modal").classList.add("on"); document.documentElement.classList.add("bloq"); }
+function cerrar() { $("#modal").classList.remove("on"); document.documentElement.classList.remove("bloq"); }
+// En la app (móvil de los chicos): sin zoom y sin seleccionar texto. El zoom solo se permite en el visor de OR y permiso.
+function ponerZoom(permitir) {
+  const m = document.querySelector('meta[name="viewport"]'); if (!m) return;
+  m.content = permitir ? "width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes" : "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
+}
+function modoApp() { const app = S.mode === "m" || S.mode === "login"; document.body.classList.toggle("modoapp", app); if (!$("#visorx")?.classList.contains("on")) ponerZoom(!app); }
 const btns = (ok, fn) => `<div class="two"><button class="btn grey" data-a="cerrar">Cancelar</button><button class="btn redf" data-a="${fn}">${ok}</button></div>`;
 const av = id => `<span class="ini">${esc(P(id).iniciales)}</span>`;
 async function intento(fn, msg) { try { return await fn(); } catch (e) { console.error(e); toast((msg || "Error") + ": " + e.message); } }
@@ -35,7 +41,8 @@ const placasOficina = c => !!c.renting && RENTING.test(c.renting);
 const esExpo = c => c.tipo === "repaso";
 const faltaTel = c => !c.telefono && !!c.cliente && !/HISPALJARAFE|SIN CLIENTE|SIN ENTREGA|REPASO/i.test(c.cliente) && !["taxi", "repaso", "expo", "demo", "sustitutivo"].includes(c.tipo);
 const bast8 = c => c.bastidor ? c.bastidor.slice(-8) : (c.chasis6 || "—");   // el bastidor se muestra siempre con sus 8 últimos caracteres
-const sinEnt = c => c.sin_entrega === true || (c.manual && ["expo", "demo", "sustitutivo"].includes(c.tipo) && !c.entrega_fecha && /SIN ENTREGA/.test(c.cliente || ""));
+// Coches que se preparan pero no se citan: demo y expo (vengan de OR o se creen a mano) y los sustitutivos dados de alta como «sin entrega»
+const sinEnt = c => !c.entrega_fecha && (c.sin_entrega === true || ["expo", "demo"].includes(c.tipo) || (c.manual && c.tipo === "sustitutivo" && /SIN ENTREGA/.test(c.cliente || "")));
 const TAREAS_EXPO = ["Aspirar vehículos", "Repasar coches", "Cargar batería"];
 function tareasDe(c) {
   if (esExpo(c)) return [{ b: "Repasar exposición", items: TAREAS_EXPO.map((t, i) => ({ id: "x" + i, t })) }];
@@ -86,7 +93,7 @@ function tarjeta(c, T, PD) {
   const s = progreso(c, T), [e, cls] = estado(c, T, PD), fin = c.fin_at && e === "Terminado", fl = faltan(c, T);
   return `<div class="card ${fin ? "fin" : ""}" data-a="abrir" data-id="${c.id}">${etiquetas(c)}
    <div class="row1"><div class="title">${esExpo(c) ? "Repasar exposición" : esc(c.modelo) + " · " + esc(c.cliente)}</div><span class="badge ${cls}">${e}</span></div>
-   <div class="line"><b>${cuando(c)}</b>${matHTML(c)}${c.or_num ? `<span>OR <b>${esc(c.or_num)}</b></span>` : ""}</div>
+   <div class="line"><b>${cuando(c)}</b>${esExpo(c) ? "" : `<span>Bastidor <b class="b8">${esc(bast8(c))}</b></span>`}${matHTML(c)}${c.or_num ? `<span>OR <b>${esc(c.or_num)}</b></span>` : ""}</div>
    ${!fin && claves(c).length ? `<div class="ico">${claves(c).map(k => `<span>${esc(k)}</span>`).join("")}</div>` : ""}
    ${fl.length ? `<div class="avis">Falta ${esc(fl.join(", "))} · se entrega igual</div>` : ""}
    <div class="prog"><div class="bar ${s.p === 100 ? "full" : ""}"><i style="width:${s.p}%"></i></div><small>${fin ? av(c.fin_por) : s.p + "%"}</small></div></div>`;
@@ -95,7 +102,7 @@ const orden = (a, b) => ((!!a.fin_at) - (!!b.fin_at)) || (notas(b).includes("HAC
 
 // ---------------- Router ----------------
 async function render() {
-  $("#tabs").style.display = "none";
+  $("#tabs").style.display = "none"; modoApp();
   if (S.mode === "login") return renderLogin();
   if (S.mode === "w") return renderWeb();
   if (S.cur) return renderFicha();
@@ -132,26 +139,40 @@ function renderLogin() {
   </div>
 </div>`;
 }
+function pintarPin() { const v = $("#pinv"); if (v) v.textContent = (S._verPin ? S._pin : "●".repeat(S._pin.length)) + "·".repeat(4 - S._pin.length); }
+// Mensajes claros cuando no se puede entrar
+function errorEntrada(e, u) {
+  const m = (e && e.message) || "";
+  if (/invalid login|invalid.*credential|invalid grant/i.test(m)) return u.pin ? "PIN incorrecto" : "Contraseña incorrecta";
+  if (/fetch|network|load failed|timeout|NetworkError/i.test(m)) return "Sin conexión. Revisa la cobertura o el wifi y prueba otra vez";
+  if (/rate|too many/i.test(m)) return "Demasiados intentos seguidos. Espera un minuto y vuelve a probar";
+  if (/email not confirmed/i.test(m)) return "Este usuario no está activado. Avisa a Miguel";
+  return "No se pudo entrar: " + m;
+}
 function pedirClave(i) {
   const u = USUARIOS[i];
   if (u.pin) {
     S._pin = "";
-    modal(`<h2>${esc(u.nombre)}</h2><p>Teclea tu PIN para empezar la jornada</p><div class="pinbox" id="pinv">····</div>
+    S._verPin = false;
+    modal(`<h2>${esc(u.nombre)}</h2><p>Teclea tu PIN para empezar la jornada</p><div class="pinwrap"><div class="pinbox" id="pinv">····</div><button class="ojo" data-a="verPin" title="Ver el PIN" aria-label="Ver el PIN"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
     <div class="pad">${[1,2,3,4,5,6,7,8,9,"",0,"⌫"].map(k => k === "" ? "<span></span>" : `<button data-a="pin" data-k="${k}">${k}</button>`).join("")}</div>
     <button class="btn grey" style="width:100%;margin-top:10px" data-a="cerrar">Cancelar</button>`);
   } else {
-    modal(`<h2>${esc(u.nombre)}</h2><p>Escribe tu contraseña</p><form id="fpass"><input id="pw" type="password" autocomplete="current-password" required><div class="two"><button type="button" class="btn grey" data-a="cerrar">Cancelar</button><button class="btn redf">Entrar</button></div></form>`);
+    modal(`<h2>${esc(u.nombre)}</h2><p>Escribe tu contraseña</p><form id="fpass"><div class="pwwrap"><input id="pw" type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" required><button type="button" class="ojo" data-a="verPw" title="Ver contraseña" aria-label="Ver contraseña"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div class="two"><button type="button" class="btn grey" data-a="cerrar">Cancelar</button><button class="btn redf">Entrar</button></div></form>`);
     setTimeout(() => $("#pw").focus(), 50);
     $("#fpass").onsubmit = e => { e.preventDefault(); login(u, $("#pw").value); };
   }
   S._u = u;
 }
 async function login(u, password) {
+  if (S._entrando) return; S._entrando = true;
   try {
-    await db.entrar(u.email, password);
+    try { await db.entrar(u.email, password); }
+    catch (e) { if (!/fetch|network|load failed|timeout/i.test(e.message)) throw e; await new Promise(r => setTimeout(r, 1200)); await db.entrar(u.email, password); }   // un corte de red: se reintenta solo
     await arrancar();
     cerrar();
-  } catch (e) { toast(/invalid/i.test(e.message) ? (u.pin ? "PIN incorrecto" : "Contraseña incorrecta") : "No se pudo entrar: " + e.message); S._pin = ""; if ($("#pinv")) $("#pinv").textContent = "····"; }
+  } catch (e) { console.error(e); toast(errorEntrada(e, u)); S._pin = ""; pintarPin(); }
+  finally { S._entrando = false; }
 }
 async function arrancar() {
   const ses = await db.sesion();
@@ -173,7 +194,8 @@ async function arrancar() {
 // ---------------- APP: Preparación ----------------
 async function datosPrep(dia) {
   const L = await db.cochesPrepDia(dia);
-  if (dia === F.hoy()) { const A = await db.cochesArrastrados(dia); A.forEach(c => { if (!L.some(x => x.id === c.id)) L.push(c); }); }
+  const primerLab = F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy());
+  if (dia === primerLab) { const A = (await db.cochesArrastrados(dia)).filter(c => !c.entregado); A.forEach(c => { if (!L.some(x => x.id === c.id)) L.push(c); }); }
   const T = await db.tareas(L.map(c => c.id));
   const PD = (await db.pendientes()).filter(p => !p.cerrado);
   return { L: L.sort(orden), T, PD };
@@ -276,7 +298,7 @@ async function renderHistApp() {
 
 // ---------------- WEB ----------------
 const MENU = () => S.perfil.rol === "admin"
-  ? { arriba: [["plan", "Planning Entregas"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
+  ? { arriba: [["plan", "Planning Entregas"], ["lav", "Planning Lavadero"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
   : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning Entregas"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning Entregas"]], abajo: [] };
 const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : '<i class="live off" title="Lavadero cerrado (trabaja L–V de 07 a 15h)"></i>';
 const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}</button>`;
@@ -293,7 +315,7 @@ async function renderWeb() {
   <nav>${M.arriba.map(navBtn).join("")}</nav>
   ${movil ? "" : `<nav class="abajo">${M.abajo.map(navBtn).join("")}${esAdmin() ? navBtn(["aj", "Ajustes"]) : ""}</nav>`}
   <button class="me" data-a="salir"><span class="av">${esc(S.perfil.iniciales)}</span>${esc(S.perfil.nombre.split(" ")[0])}</button>`;
-  const vistas = { plan: webPlan, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, homo: webHomo, hist: webHist, aj: webAjustes };
+  const vistas = { plan: webPlan, lav: webLavadero, band: webBandeja, vivo: webVivo, wa: webWA, pend: async () => `<div class="top"><h1>Pendientes</h1></div><div style="max-width:680px">${pendHTML(await datosPend())}</div>`, taxi: webTaxis, homo: webHomo, hist: webHist, aj: webAjustes };
   const turno = S._turno = (S._turno || 0) + 1, vista = S.wview;
   let html; try { html = await vistas[vista](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
   if (turno !== S._turno) return;                  // llegó otra pantalla mientras tanto
@@ -336,13 +358,13 @@ async function webPlan() {
   const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
   if (S.pview === "sem" && movil) {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
-    return headM + dnavM(`<b>Semana</b><span>${F.corta(W[0]).slice(0, 5)} – ${F.corta(W[4]).slice(0, 5)}</span>`, 7) + W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora));
+    return headM + dnavM(`<b>Semana</b><span>${F.corta(W[0]).slice(0, 5)} – ${F.corta(W[4]).slice(0, 5)}</span>`, 7) + W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || ""));
       return `<button class="mwd ${d === F.hoy() ? "hoy" : ""} ${fe === "completo" ? "fest" : ""}" data-a="irdia" data-d="${d}"><b>${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}</b><span>${fe ? "FESTIVO" + (fe === "completo" ? "" : " " + fe) : rs.length ? rs.length + " entrega" + (rs.length > 1 ? "s" : "") : "Sin entregas"}</span>${rs.map(c => `<small>${esc(c.entrega_hora)}h · ${esc(c.modelo)} · ${esc((c.cliente || "").toUpperCase())}</small>`).join("")}</button>`; }).join("");
   }
   if (S.pview === "sem") {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
     return head + `<div class="dnav"><button class="arr" data-a="dmove" data-n="-7">‹</button><b>Semana ${F.corta(W[0])} – ${F.corta(W[4])}</b><button class="arr" data-a="dmove" data-n="7">›</button></div>
-    <div class="week">${W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); return `<div class="wcol ${d === F.hoy() ? "today" : ""} ${fe === "completo" ? "fest" : ""}"><button class="wh" data-a="irdia" data-d="${d}">${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}${fe ? `<span class="festtag">FESTIVO${fe === "completo" ? "" : " " + fe.toUpperCase()}</span>` : ""}</button>
+    <div class="week">${W.map(d => { const fe = estadoDia(d), rs = L.filter(c => c.entrega_fecha === d).sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || "")); return `<div class="wcol ${d === F.hoy() ? "today" : ""} ${fe === "completo" ? "fest" : ""}"><button class="wh" data-a="irdia" data-d="${d}">${F.diaSemana(d)} ${F.corta(d).slice(0, 5)}${fe ? `<span class="festtag">FESTIVO${fe === "completo" ? "" : " " + fe.toUpperCase()}</span>` : ""}</button>
      ${rs.map(c => `<div class="we ${(c.entrega_hora || "") > "14" ? "pm" : "am"}">${esc(c.entrega_hora || "")}h ${esc(c.modelo)}<br><b>${esc((c.cliente || "").toUpperCase())}</b></div>`).join("") || `<div class="wfree">${fe === "completo" ? "FESTIVO" : "Sin entregas"}</div>`}</div>`; }).join("")}</div>`;
   }
   const [L, prepDia] = await Promise.all([db.cochesEntrega(S.pday, S.pday), db.cochesPrepDia(S.pday)]);
@@ -359,7 +381,7 @@ async function webPlan() {
   const turno = t => { const pm = t === "TARDE", dentro = h => pm ? (h || "") > "14" : (h || "") <= "14"; const rs = L.filter(c => dentro(c.entrega_hora));
     const cab = `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="11">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>`;
     if (fe === (pm ? "tarde" : "mañana")) return cab + `<tr class="festrow"><td colspan="11">FESTIVO${rs.length ? " · ojo, hay citas a esta hora" : ""}</td></tr>` + rs.map(c => fila(c, "festrow2")).join("");
-    const hs = [...new Set([...SLOTS[t], ...rs.map(c => c.entrega_hora)])].sort((a, b) => HORAS.indexOf(a) - HORAS.indexOf(b)); let z = 0;
+    const hs = [...new Set([...SLOTS[t], ...rs.map(c => c.entrega_hora)])].sort((a, b) => (a || "").localeCompare(b || "")); let z = 0;
     return cab + hs.map(h => { const xs = rs.filter(c => c.entrega_hora === h);
       const bl = bloqueoEn(S.pday, h);
       if (!xs.length && bl && hs.find(x => bloqueoEn(S.pday, x) === bl) !== h) return "";   // un bloqueo = una sola franja
@@ -374,7 +396,7 @@ async function webPlan() {
       <div class="fm2"><span>Bastidor <b>${esc(bast8(c))}</b></span><span>Matrícula <b>${esc(c.matricula || "—")}</b></span><span>${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</span></div>
       <div class="fm4">${prepCell(c)} ${campaBadge(c)}</div>
       <div class="fm3">${botonDoc(c.doc_or, "Ver OR")}${botonDoc(c.doc_permiso, "Ver permiso")}</div></div>`;
-    const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h) && !bloqueoEn(S.pday, h)); const bls = bloqueosDe(S.pday).filter(b => pm ? b.hasta > "14" : b.desde < "14");
+    const grupo = (t, pm) => { const rs = L.filter(c => pm ? (c.entrega_hora || "") > "14" : (c.entrega_hora || "") <= "14").sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || "")); const libres = SLOTS[t].filter(h => !rs.some(c => c.entrega_hora === h) && !bloqueoEn(S.pday, h)); const bls = bloqueosDe(S.pday).filter(b => pm ? b.hasta > "14" : b.desde < "14");
       return `<div class="fmt ${pm ? "pm" : "am"}">${t === "MAÑANA" ? "Mañana" : "Tarde"}${fe === (pm ? "tarde" : "mañana") ? " · FESTIVO" : ""}</div>${bls.map(b => `<div class="fmb"><b>BLOQUEADO</b><span>${esc(b.motivo)} · ${b.desde}–${b.hasta}</span></div>`).join("")}${rs.map(ficha).join("")}${libres.length && fe !== (pm ? "tarde" : "mañana") ? `<div class="fml">Libre: ${libres.join(" · ")}</div>` : ""}`; };
     const cuerpoM = fe === "finde" ? `<div class="empty"><b>Fin de semana</b></div>` : fe === "completo" && !L.length ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>` : grupo("MAÑANA", false) + grupo("TARDE", true);
     return headM + dnavM(`<b>${S.pday === F.hoy() ? "Hoy · " : ""}${F.diaSemana(S.pday)}</b><span>${F.corta(S.pday)}${fe && fe !== "finde" ? " · FESTIVO" : ""}</span>`, 1) + expoHTML + seHTML + cuerpoM;
@@ -410,7 +432,7 @@ function bloquear() {
 }
 async function guardarBloqueos(m) { await db.guardarAjuste("bloqueos", m); S.ajustes.bloqueos = m; }
 const diaSel = (id, val) => `<select id="${id}">${[...new Set([val, ...F.siguientesLaborables(F.hoy(), 40)])].filter(Boolean).sort().map(d => `<option value="${d}" ${d === val ? "selected" : ""}>${F.diaSemana(d)} ${F.corta(d)}${F.festivo(d) ? " · FESTIVO " + F.festivo(d).toUpperCase() : ""}</option>`).join("")}</select>`;
-const horaSel = (id, val) => `<select id="${id}"><optgroup label="Mañana">${SLOTS.MAÑANA.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Tarde">${SLOTS.TARDE.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Otras">${HORAS.filter(h => !SLOTS.MAÑANA.includes(h) && !SLOTS.TARDE.includes(h)).map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup></select>`;
+const horaSel = (id, val) => `<select id="${id}"><optgroup label="Mañana">${SLOTS.MAÑANA.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Tarde">${SLOTS.TARDE.map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}</optgroup><optgroup label="Otras">${[...new Set([...HORAS.filter(h => !SLOTS.MAÑANA.includes(h) && !SLOTS.TARDE.includes(h)), ...(val && !HORAS.includes(val) ? [val] : [])])].sort().map(h => `<option ${h === val ? "selected" : ""}>${h}</option>`).join("")}<option value="__otra">Otra hora…</option></optgroup></select>`;
 const comSel = (id, val) => `<select id="${id}"><option value="">—</option>${Object.entries(COMERCIALES).map(([k, v]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
 const modeloIn = (id, v) => `<input id="${id}" list="modelos" value="${esc(v || "")}" placeholder="Empieza a escribir…"><datalist id="modelos">${MODELOS.map(m => `<option value="${m}">`).join("")}</datalist>`;
 const motorSel = (id, v) => `<select id="${id}">${Object.entries(MOTOR).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
@@ -506,11 +528,23 @@ function posiblesDuplicados(L) {
   }));
   return P;
 }
+const norm = t => (t || "").toString().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+const COLS_BAND = {
+  modelo: { t: "Modelo", val: c => c.modelo || "" }, bastidor: { t: "Bastidor", val: c => c.bastidor ? bast8(c) : "" }, matricula: { t: "Matrícula", val: c => c.matricula || "" },
+  or: { t: "Nº OR", val: c => c.or_num || "" }, cliente: { t: "Cliente", val: c => c.cliente || "" }, comercial: { t: "Comercial", val: c => COMERCIALES[c.comercial] || c.comercial || "" },
+  tipo: { t: "Tipo", val: c => (Object.fromEntries(TIPOS)[c.tipo] || c.tipo || "").toString() }, docor: { t: "OR", sel: ["Subida", "Falta"], val: c => c.doc_or ? "Subida" : "Falta" },
+  permiso: { t: "Permiso", sel: ["Subido", "Falta"], val: c => c.doc_permiso || c.matricula ? "Subido" : "Falta" }, acc: { t: "Accesorios", val: c => (c.accesorios || []).join(", ") + (c.marcacar ? " Marcacar" : "") },
+  lavado: { t: "Lavado", sel: ["Sin mandar", "Se prepara", "Lavado"], val: c => c.fin_at ? "Lavado" : c.prep_dia ? "Se prepara" : "Sin mandar" }
+};
 async function webBandeja() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
   const listo = c => !!(c.doc_or && c.doc_permiso);   // con OR y permiso: listos para citar, arriba del todo
-  const L = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
-  const SE = L0.filter(c => sinEnt(c) && (!c.fin_at || c.prep_dia >= F.sumar(F.hoy(), -7))).sort((a, b) => (a.prep_dia || "").localeCompare(b.prep_dia || ""));
+  const L1 = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
+  // Filtros por columna y orden al pulsar la cabecera
+  const fil = S.bandFil || {}, ord = S.bandOrd;
+  const L = L1.filter(c => Object.entries(fil).every(([k, v]) => !v || (COLS_BAND[k].sel ? COLS_BAND[k].val(c) === v : norm(COLS_BAND[k].val(c)).includes(norm(v)))));
+  if (ord) L.sort((a, b) => { const x = COLS_BAND[ord.k].val(a), y = COLS_BAND[ord.k].val(b); return (x === y ? 0 : x === "" ? 1 : y === "" ? -1 : x.localeCompare(y, "es", { numeric: true })) * ord.d; });
+  const SE = L0.filter(c => sinEnt(c) && !c.fin_at).sort((a, b) => (a.prep_dia || "9").localeCompare(b.prep_dia || "9"));   // terminados: fuera (quedan en Historial)
   const T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id));
   const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ✓ ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<span class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}">${progreso(c, T).d ? "Preparando" : "Se prepara"} ${F.corta(c.prep_dia).slice(0, 5)}</span>` : `<button class="ghost prepb" data-a="prepararYa" data-id="${c.id}">Preparar ya</button>`;
   const k = campa();
@@ -525,10 +559,12 @@ async function webBandeja() {
   ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
   ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
   ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
-  ${L.length ? `<div class="day"><table><tr><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Nº OR</th><th>Cliente</th><th>Comercial</th><th>Tipo</th><th>OR</th><th>Permiso</th><th>Accesorios</th><th>Lavado</th><th></th></tr>
+  ${Object.values(fil).some(Boolean) ? `<div class="note">Mostrando ${L.length} de ${L1.length} · <button class="linkb" style="display:inline;padding:0" data-a="bandLimpiar">Quitar filtros</button></div>` : ""}
+  ${L1.length ? `<div class="day"><table class="tfil"><tr>${Object.entries(COLS_BAND).map(([k, d]) => `<th class="ord" data-a="bandOrden" data-k="${k}">${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}<th></th></tr>
+  <tr class="frow">${Object.entries(COLS_BAND).map(([k, d]) => `<th>${d.sel ? `<select class="fcol" data-k="${k}"><option value="">Todos</option>${d.sel.map(o => `<option ${fil[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : `<input class="fcol" id="fcol-${k}" data-k="${k}" value="${esc(fil[k] || "")}" placeholder="Filtrar">`}</th>`).join("")}<th></th></tr>
   ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="${S.wview === "band" ? "editarDatos" : "editar"}" data-id="${c.id}" title="Añadir teléfono">Sin tlf</button>` : ""}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
   <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
-  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("")}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}${seccionSE}`;
+  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("") || '<tr><td colspan="12">Ningún coche con esos filtros</td></tr>'}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}${seccionSE}`;
 }
 function editarDatos(id) {
   const c = S.cache.band.L.find(x => x.id === id);
@@ -613,7 +649,7 @@ async function verFirma() { const f = await firmaBytes(); if (!f) return; const 
 // ----- Preparar un coche que no se entrega (demo, expo, sustitutivo) -----
 function sinEntFila(c, T, PDa, conDia, edit = esAdmin()) {
   const [e, cls] = estado(c, T, PDa);
-  return `<div class="expofila sinf"><b>${esc(c.tipo.toUpperCase())} · SIN ENTREGA</b><span>${conDia && c.prep_dia ? `<b>${F.diaSemana(c.prep_dia).slice(0, 3)} ${F.corta(c.prep_dia).slice(0, 5)}</b> · ` : ""}${esc(c.modelo)} · Bastidor <b>${esc(bast8(c))}</b>${c.matricula ? " · " + esc(c.matricula) : ""}${c.notas ? ` · <i>${esc(c.notas)}</i>` : ""}</span>${campaBadge(c)}<span class="badge ${cls}">${e}</span>${edit ? `${lapiz("editarSE", c.id, "Cambiar día, datos u observaciones")}` : ""}</div>`;
+  return `<div class="expofila sinf"><b>${esc(c.tipo.toUpperCase())} · SIN ENTREGA${/SIN ENTREGA/.test(c.cliente || "") ? "" : " · " + esc(c.cliente)}</b>${conDia && !c.prep_dia ? `<button class="ghost prepb" data-a="editarSE" data-id="${c.id}">Poner día</button>` : ""}<span>${conDia && c.prep_dia ? `<b>${F.diaSemana(c.prep_dia).slice(0, 3)} ${F.corta(c.prep_dia).slice(0, 5)}</b> · ` : ""}${esc(c.modelo)} · Bastidor <b>${esc(bast8(c))}</b>${c.matricula ? " · " + esc(c.matricula) : ""}${c.notas ? ` · <i>${esc(c.notas)}</i>` : ""}</span>${campaBadge(c)}<span class="badge ${cls}">${e}</span>${edit ? `${lapiz("editarSE", c.id, "Cambiar día, datos u observaciones")}` : ""}</div>`;
 }
 async function editarSE(id) {
   const c = await db.coche(id);
@@ -627,8 +663,8 @@ async function editarSE(id) {
   <div class="two" style="margin-top:12px"><button class="btn grey" data-a="borrarCoche" data-id="${id}">Quitar del planning</button><button class="btn redf" data-a="guardarSE" data-id="${id}">Guardar</button></div>`, true);
 }
 async function guardarSE(id) {
-  const c = await db.coche(id), tipo = $("#set").value, p = { tipo, cliente: tipo.toUpperCase() + " · SIN ENTREGA", comercial: $("#sev").value || null, modelo: $("#sem").value.trim(), motor: $("#semo").value,
-    bastidor: $("#seb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#semat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#sed").value, notas: $("#seno").value.trim() || null };
+  const c = await db.coche(id), tipo = $("#set").value, p = { tipo, ...(/SIN ENTREGA/.test(c.cliente || "") ? { cliente: tipo.toUpperCase() + " · SIN ENTREGA" } : {}), comercial: $("#sev").value || null, modelo: $("#sem").value.trim(), motor: $("#semo").value,
+    bastidor: $("#seb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#semat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#sed").value || null, notas: $("#seno").value.trim() || null };
   leerExtras(c, p);
   await intento(async () => { await db.cambiarCoche(id, p); cerrar(); toast("Guardado"); render(); });
 }
@@ -903,12 +939,13 @@ async function abrirVisor(obtenerUrl, titulo, foto) {
   let v = $("#visorx"); if (!v) { v = document.createElement("div"); v.id = "visorx"; document.body.appendChild(v); }
   S._zoom = 1;
   v.innerHTML = `<div class="vx"><div class="visorbar"><b>${esc(titulo)}</b><span><button class="ghost" data-a="zoom" data-z="-1" aria-label="Alejar">−</button><button class="ghost" data-a="zoom" data-z="1" aria-label="Ampliar">+</button><button class="btn redf" data-a="cerrarVisor">Cerrar</button></span></div><div id="visor" class="visor"><p>Cargando…</p></div></div>`;
-  v.classList.add("on");
+  v.classList.add("on"); ponerZoom(true); document.documentElement.classList.add("bloq");
   try {
     const url = await obtenerUrl();
     if (foto) $("#visor").innerHTML = `<img src="${esc(url)}">`; else await pintarPDF(url, $("#visor"));
   } catch (e) { console.error(e); $("#visor").innerHTML = `<p>No se pudo abrir: ${esc(e.message)}</p>`; }
 }
+function cerrarVisorExtra() { modoApp(); if (!$("#modal").classList.contains("on")) document.documentElement.classList.remove("bloq"); }
 const verBuffer = buf => abrirVisor(async () => URL.createObjectURL(new Blob([buf], { type: "application/pdf" })), "Documento que estás subiendo");
 
 // ----- En vivo -----
@@ -924,6 +961,22 @@ async function webVivo() {
   return `<div class="top"><h1>${liveDot(true)}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>
   <div class="grid2"><div><div class="sec">Avisos</div>${al.join("") || '<div class="note">Sin avisos</div>'}</div><div><div class="sec">Coches de hoy pendientes · ${L.filter(c => !c.fin_at).length} de ${L.length}</div>${L.filter(c => !c.fin_at).map(c => tarjeta(c, T, PD)).join("") || '<div class="note">Todos terminados</div>'}</div></div>`;
+}
+
+// ----- Planning del lavadero en la web (lo mismo que ven los chicos, con control de Miguel) -----
+async function webLavadero() {
+  const d = S.lday || (F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy()));
+  const { L, T, PD } = await datosPrep(d); S.cache.lav = { L };
+  const k = e => L.filter(c => estado(c, T, PD)[0] === e).length;
+  const fila = (c, i) => { const s = progreso(c, T), [e, cls] = estado(c, T, PD);
+    return `<tr class="${i % 2 ? "z" : ""} ${c.fin_at ? "lavfin" : ""}"><td><span class="badge ${cls}">${e}</span></td><td><b>${esExpo(c) ? "Repasar exposición" : esc(c.modelo)}</b> ${motorBadge(c)}</td><td><b>${esExpo(c) ? "—" : esc(bast8(c))}</b></td><td>${c.matricula ? `<b>${esc(c.matricula)}</b>` : "—"}</td>
+    <td class="cli">${esc(c.cliente)}${c.prep_dia && c.prep_dia < d ? `<br><small class="koc">Sin terminar del ${F.corta(c.prep_dia).slice(0, 5)}</small>` : ""}${notas(c) ? `<br><small class="koc">${esc(notas(c))}</small>` : ""}</td>
+    <td>${c.entrega_fecha ? `${F.diaSemana(c.entrega_fecha).slice(0, 3)} ${cuando(c)}` : '<span class="mut">Sin cita</span>'}</td>
+    <td style="min-width:120px"><div class="prog" style="margin:0"><div class="bar ${s.p === 100 ? "full" : ""}"><i style="width:${s.p}%"></i></div><small>${c.fin_at ? esc(P(c.fin_por).nombre || "") : s.p + "%"}</small></div></td>
+    <td style="white-space:nowrap"><button class="ghost" data-a="lavAbrir" data-id="${c.id}">Ver ficha</button> <button class="${c.fin_at ? "ghost" : "addb okb2"}" data-a="finToggle" data-id="${c.id}">${c.fin_at ? "Reabrir" : "Dar por terminado"}</button></td></tr>`; };
+  return `<div class="top"><h1>Planning Lavadero</h1><div class="acts2"><button class="arr" data-a="lavDia" data-n="-1">‹</button><input type="date" id="lpick" value="${d}" style="width:auto;margin:0"><button class="arr" data-a="lavDia" data-n="1">›</button><button class="ghost" data-a="lavDia" data-n="0">Hoy</button></div></div>
+  <div class="note"><b>${F.diaSemana(d)} ${F.corta(d)}</b>${F.festivo(d) ? " · FESTIVO" : ""} · ${L.length} coches · ${k("Sin empezar")} sin empezar · ${k("En curso")} en curso · ${k("Terminado")} terminados. Con «Dar por terminado» lo das por hecho tú: sale del lavadero y no pasa al día siguiente.</div>
+  <div class="day"><table><tr><th>Estado</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Entrega</th><th>Progreso</th><th></th></tr>${L.map(fila).join("") || '<tr><td colspan="8">No hay coches para este día</td></tr>'}</table></div>`;
 }
 
 // ----- WhatsApp -----
@@ -955,7 +1008,7 @@ async function webWA() {
   const fila = (c, k, tipo) => `<tr class="${k % 2 ? "z" : ""}"><td><b>${tipo === "rec" ? esc(c.entrega_hora) + "h" : F.corta(c.entrega_fecha)}</b></td><td class="cli">${esc(c.cliente)}</td><td>${esc(c.modelo)}</td><td>${tel(c)}</td><td style="text-align:right">${(tipo === "rec" ? c.wa_recordatorio : c.wa_encuesta) ? `<button class="badge b-ok" style="border:0;cursor:pointer" data-a="waDeshacer" data-t="${tipo}" data-id="${c.id}" title="Pulsa si no llegó a enviarse">Enviado ✓</button>` : `<button class="wa" data-a="wa" data-t="${tipo}" data-id="${c.id}">${movil(c.telefono) ? "Enviar" : "Añadir móvil"}</button>`}</td></tr>`;
   return `<div class="top"><h1>WhatsApp de hoy</h1></div>
   <div class="sec">1 · Recordar la cita · entregas del ${F.diaSemana(man).toLowerCase()} ${F.corta(man)} · ${R.length} por enviar</div>
-  <div class="day"><table>${todosMan.sort((a, b) => HORAS.indexOf(a.entrega_hora) - HORAS.indexOf(b.entrega_hora)).map((c, k) => fila(c, k, "rec")).join("") || "<tr><td>Sin entregas ese día</td></tr>"}</table></div>
+  <div class="day"><table>${todosMan.sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || "")).map((c, k) => fila(c, k, "rec")).join("") || "<tr><td>Sin entregas ese día</td></tr>"}</table></div>
   <div class="sec">2 · Pedir la encuesta · entregados hace 2 días o más · ${E.length} por enviar</div>
   <div class="day"><table>${E.map((c, k) => fila(c, k, "enc")).join("") || "<tr><td>Nada pendiente</td></tr>"}</table></div>
   <div class="note">Después de enviar la encuesta, el teléfono del cliente se borra automáticamente.</div>`;
@@ -1361,7 +1414,7 @@ function buscarUI() {
 // ---------------- Acciones (un solo manejador de clics) ----------------
 const A = {
   cerrar, elegir: e => pedirClave(+e.dataset.i),
-  pin: async e => { const k = e.dataset.k; if (k === "⌫") S._pin = S._pin.slice(0, -1); else if (S._pin.length < 4) S._pin += k; $("#pinv").textContent = "●".repeat(S._pin.length) + "·".repeat(4 - S._pin.length); if (S._pin.length === 4) { $("#pinv").textContent = "Entrando…"; await login(S._u, pinAPass(S._pin)); } },
+  pin: async e => { const k = e.dataset.k; if (k === "⌫") S._pin = S._pin.slice(0, -1); else if (S._pin.length < 4) S._pin += k; pintarPin(); if (S._pin.length === 4) { $("#pinv").textContent = "Entrando…"; await login(S._u, pinAPass(S._pin)); } },
   salir: async () => { if (!confirmar("¿Cerrar sesión?")) return; await db.salir(); S.mode = "login"; S.perfil = null; render(); },
   buscar: buscarUI, web: () => { S.mode = "w"; S.cur = null; render(); }, app: () => { S.mode = "m"; S.view = "prep"; S.cur = null; render(); },
   dia: e => { S.day = e.dataset.d; render(); },
@@ -1372,7 +1425,7 @@ const A = {
     clearTimeout(S._dm); S._dm = setTimeout(render, 150);
   },
   abrir: e => { cerrar(); if (S.perfil.rol === "seguros") return; S.mode = "m"; S.cur = +e.dataset.id; render(); scrollTo(0, 0); },
-  volver: () => { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; render(); },
+  volver: () => { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; S._desdeWeb = false; render(); },
   tarea: e => tocarTarea(e.dataset.t), opt: e => opcionTarea(e.dataset.t, e.dataset.o),
   terminar: async () => { await intento(() => db.terminar(S.cur)); toast("¡Coche terminado!"); renderFicha(); },
   desperfecto: pedirDesperfecto, guardarDesperfecto,
@@ -1406,6 +1459,12 @@ const A = {
   homoManual: async e => { const c = await db.coche(+e.dataset.id), b = elegirBola(c), p = b && (S.ajustes.manuales || {})[b.ref]; if (!p) return toast("Ese manual aún no está subido en Ajustes");
     await intento(async () => descargar(await bytesDoc(p), `${(c.matricula || bast8(c)).toUpperCase()} MANUAL ${b.aim}.pdf`), "Manual"); },
   verFirma: () => verFirma(),
+  verPin: () => { S._verPin = !S._verPin; pintarPin(); },
+  verPw: () => { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; i.focus(); },
+  bandOrden: e => { const k = e.dataset.k, o = S.bandOrd; S.bandOrd = !o || o.k !== k ? { k, d: 1 } : o.d > 0 ? { k, d: -1 } : null; render(); },
+  bandLimpiar: () => { S.bandFil = {}; render(); },
+  lavDia: e => { const n = +e.dataset.n, d0 = S.lday || F.hoy(); let d = n === 0 ? F.hoy() : F.sumar(d0, n); while (!F.laborable(d) && n !== 0) d = F.sumar(d, n); S.lday = d; render(); },
+  lavAbrir: e => { S.mode = "m"; S.cur = +e.dataset.id; S._desdeWeb = true; render(); },
   motorRapido: e => { const id = +e.dataset.id; modal(`<h2>¿Qué motor es?</h2><p>La OR no lo aclara. Elige y no se vuelve a preguntar.</p>
     <div class="two" style="flex-wrap:wrap"><button class="btn" data-a="motorFijar" data-id="${id}" data-m="normal">Híbrido / gasolina</button><button class="btn" data-a="motorFijar" data-id="${id}" data-m="enchufable">Enchufable (PHEV)</button><button class="btn" data-a="motorFijar" data-id="${id}" data-m="electrico">Eléctrico (BEV)</button></div>
     <button class="btn grey" style="width:100%;margin-top:8px" data-a="cerrar">Cancelar</button>`); },
@@ -1465,6 +1524,7 @@ const A = {
     await intento(async () => { await db.cambiarCoche(c.id, p); cerrar(); toast("Taxi guardado"); render(); }); },
   finToggle: async e => { const c = await db.coche(+e.dataset.id);
     if (c.fin_at && !confirmar("¿Reabrir? Los chicos lo verán otra vez como pendiente de terminar.")) return;
+    if (!c.fin_at && !confirmar(`¿Das por terminado ${c.modelo} · ${c.cliente}? Sale del planning del lavadero y no pasa al día siguiente, aunque queden tareas sin marcar.`)) return;
     await intento(async () => { await db.cambiarCoche(c.id, c.fin_at ? { fin_at: null, fin_por: null } : { fin_at: new Date().toISOString(), fin_por: S.uid }); toast(c.fin_at ? "Reabierto" : "Marcado terminado"); render(); }); },
   reabrirP: async e => { await intento(async () => { await db.reabrirPendiente(+e.dataset.id); toast("Vuelve a pendientes"); render(); }); },
   waDeshacer: async e => { if (!confirmar("¿Marcar como NO enviado?")) return; await intento(async () => { await db.cambiarCoche(+e.dataset.id, e.dataset.t === "rec" ? { wa_recordatorio: null } : { wa_encuesta: null }); render(); }); },
@@ -1493,7 +1553,7 @@ const A = {
       S.pday = dia; toast(`Repasar exposición añadido al ${F.diaSemana(dia).toLowerCase()} ${F.corta(dia)}`); render();
     });
   },
-  cerrarVisor: () => $("#visorx").classList.remove("on"),
+  cerrarVisor: () => { $("#visorx").classList.remove("on"); cerrarVisorExtra(); },
   zoom: e => { S._zoom = Math.max(1, Math.min(3, S._zoom + (+e.dataset.z) * 0.5)); document.querySelectorAll("#visor canvas, #visor img").forEach(c => c.style.width = (S._zoom * 100) + "%"); }
 };
 function confirmar(t) { return window.confirm(t); }
@@ -1515,6 +1575,15 @@ document.addEventListener("change", e => {
   if (el.id === "fcampa" && el.files[0]) subirCampa(el.files[0]);
   if (el.id === "fcap" && el.files[0]) leerCaptura(el.files[0]);
   if (el.id === "cmbq") { S.cmbq = el.value; render(); }
+  if (el.id === "lpick" && el.value) { S.lday = el.value; render(); }
+  // «Otra hora…»: se escribe la hora que sea (19:15, 20:00…) y queda elegida
+  if (el.tagName === "SELECT" && el.value === "__otra") {
+    const prev = el.dataset.prev || "10:00"; el.value = prev;
+    let t = document.getElementById(el.id + "_o"); if (!t) { t = document.createElement("input"); t.type = "time"; t.step = 300; t.id = el.id + "_o"; t.className = "otrah"; el.after(t); }
+    t.value = prev; t.focus(); try { t.showPicker(); } catch (x) {}
+    t.onchange = () => { if (!t.value) return; let op = [...el.options].find(o => o.value === t.value); if (!op) { op = new Option(t.value, t.value); el.querySelector('optgroup[label="Otras"]').insertBefore(op, el.querySelector('option[value="__otra"]')); } el.value = t.value; el.dataset.prev = t.value; el.dispatchEvent(new Event("change", { bubbles: true })); };
+  } else if (el.tagName === "SELECT" && /^\d\d:\d\d$/.test(el.value)) el.dataset.prev = el.value;
+  if (el.classList.contains("fcol") && el.tagName === "SELECT") { S.bandFil = { ...(S.bandFil || {}), [el.dataset.k]: el.value }; render(); }
   if (el.id === "ffirma" && el.files[0]) intento(async () => { toast("Limpiando la firma…"); const png = await prepararFirma(el.files[0]); const path = "ajustes/firma_sello.png";
     await db.subirDoc(path, png, "image/png"); await db.guardarAjuste("firma", path); S.ajustes.firma = path; S._firma = null; toast("Firma y sello guardados"); render(); verFirma(); }, "Firma");
   if (el.id === "fmanuales" && el.files.length) subirManuales([...el.files]);
@@ -1557,9 +1626,9 @@ $("#modal").addEventListener("click", e => { if (e.target.id === "modal") cerrar
 // Atrás: gesto del móvil (Android) y deslizar desde el borde izquierdo (iPhone)
 function hayAtras() { return $("#visorx")?.classList.contains("on") || $("#modal").classList.contains("on") || S.cur || (S.mode === "w" && S.wview !== MENU().arriba[0][0]) || (S.mode === "m" && S.view !== "prep"); }
 function atras() {
-  if ($("#visorx")?.classList.contains("on")) return $("#visorx").classList.remove("on");
+  if ($("#visorx")?.classList.contains("on")) { $("#visorx").classList.remove("on"); return cerrarVisorExtra(); }
   if ($("#modal").classList.contains("on")) return cerrar();
-  if (S.cur) { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; return render(); }
+  if (S.cur) { S.cur = null; if (esAdmin() && S._desdeWeb) S.mode = "w"; S._desdeWeb = false; return render(); }
   if (S.mode === "w" && S.wview !== MENU().arriba[0][0]) { S.wview = MENU().arriba[0][0]; return render(); }
   if (S.mode === "m" && S.view !== "prep") { S.view = "prep"; return render(); }
 }
@@ -1579,3 +1648,16 @@ async function comprobarVersion() {
 comprobarVersion(); setInterval(comprobarVersion, 5 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarVersion(); });
 arrancar().catch(e => { console.error(e); S.mode = "login"; render(); });
+
+// Filtro de texto en Citas pendientes: filtra al escribir sin perder el cursor
+document.addEventListener("input", e => {
+  const el = e.target; if (!el.classList || !el.classList.contains("fcol") || el.tagName !== "INPUT") return;
+  S.bandFil = { ...(S.bandFil || {}), [el.dataset.k]: el.value }; clearTimeout(S._ft);
+  S._ft = setTimeout(async () => { const id = el.id, pos = el.selectionStart; await render(); const n = document.getElementById(id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350);
+});
+
+// Si el móvil estuvo bloqueado o la pestaña dormida, se renueva la sesión antes de que falle nada
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || S.mode === "login" || !S.perfil) return;
+  try { if (!(await db.refrescar())) { S.mode = "login"; S.perfil = null; cerrar(); toast("La sesión ha caducado. Vuelve a entrar"); render(); } } catch (e) { console.error(e); }
+});

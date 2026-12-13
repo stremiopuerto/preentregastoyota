@@ -19,6 +19,18 @@ export async function sesion() {
   if (dia && dia !== hoyISO()) { await salir(); return null; }   // la sesión dura solo el día
   return data.session;
 }
+// Al volver a la app (móvil bloqueado, pestaña en segundo plano): renueva la sesión si hace falta. false = hay que volver a entrar
+export async function refrescar() {
+  const { data } = await sb.auth.getSession(); const ses = data.session;
+  if (!ses) return false;
+  let dia = null; try { dia = localStorage.getItem("preentregas-dia"); } catch (e) {}
+  if (dia && dia !== hoyISO()) { await salir(); return false; }
+  if (ses.expires_at && ses.expires_at * 1000 - Date.now() < 5 * 60 * 1000) {
+    const { error } = await sb.auth.refreshSession();
+    if (error) { if (/fetch|network/i.test(error.message)) return true; await salir(); return false; }
+  }
+  return true;
+}
 export async function miPerfil(uid) { return ok(await sb.from("perfiles").select("*").eq("id", uid).maybeSingle()); }
 export async function perfiles() { return ok(await sb.from("perfiles").select("*")); }
 export async function apuntarJornada() {

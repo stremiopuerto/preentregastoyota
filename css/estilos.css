@@ -630,3 +630,20 @@ button.tick{border:0;background:none;cursor:pointer;font-size:15px;padding:2px 6
 .mut{color:var(--mut)}
 td.tdest{white-space:normal;min-width:260px}td.tdest>*{margin:2px 0}
 .sheet{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
+tr.lavfin td{background:#eefaf2}
+.addb.okb2{background:#1f9d55!important;border-color:#157a41!important;color:#fff!important}
+.card .line .b8{letter-spacing:.5px}
+table.tfil th.ord{cursor:pointer;user-select:none}table.tfil th.ord:hover{color:var(--red,#d7001b)}
+table.tfil tr.frow th{padding:4px 4px 6px;background:#fafafb}
+table.tfil .fcol{width:100%;min-width:60px;margin:0;padding:4px 6px;font-size:12px;border-radius:6px}
+@media (max-width:760px){table.tfil tr.frow{display:none}}
+/* Fondo fijo con ventanas abiertas (buscar, editar…) */
+html.bloq,html.bloq body{overflow:hidden;overscroll-behavior:none}
+/* App de los chicos: sin seleccionar texto ni menú de mantener pulsado (los campos de escribir sí) */
+body.modoapp{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+body.modoapp input,body.modoapp textarea,body.modoapp select{-webkit-user-select:text;user-select:text}
+body.modoapp #visorx{-webkit-user-select:auto;user-select:auto;touch-action:auto}
+.pwwrap,.pinwrap{position:relative}.pwwrap input{padding-right:46px}
+.ojo{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:#6e6e73;padding:8px;cursor:pointer;border-radius:8px}.ojo:hover{background:#f1f1f3}
+.pinwrap .ojo{right:2px}
+.otrah{margin-top:6px;width:100%}
