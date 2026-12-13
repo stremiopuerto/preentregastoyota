@@ -539,19 +539,20 @@ const norm = t => (t || "").toString().normalize("NFD").replace(/[\u0300-\u036f]
 const COLS_BAND = {
   modelo: { t: "Modelo", val: c => c.modelo || "" }, bastidor: { t: "Bastidor", val: c => c.bastidor ? bast8(c) : "" }, matricula: { t: "Matrícula", val: c => c.matricula || "" },
   or: { t: "Nº OR", val: c => c.or_num || "" }, cliente: { t: "Cliente", val: c => c.cliente || "" }, comercial: { t: "Comercial", val: c => COMERCIALES[c.comercial] || c.comercial || "" },
-  tipo: { t: "Tipo", val: c => (Object.fromEntries(TIPOS)[c.tipo] || c.tipo || "").toString() }, docor: { t: "OR", sel: ["Subida", "Falta"], val: c => c.doc_or ? "Subida" : "Falta" },
-  permiso: { t: "Permiso", sel: ["Subido", "Falta"], val: c => c.doc_permiso || c.matricula ? "Subido" : "Falta" }, acc: { t: "Accesorios", val: c => (c.accesorios || []).join(", ") + (c.marcacar ? " Marcacar" : "") },
-  lavado: { t: "Lavado", sel: ["Sin mandar", "Se prepara", "Lavado"], val: c => c.fin_at ? "Lavado" : c.prep_dia ? "Se prepara" : "Sin mandar" }
+  tipo: { t: "Tipo", val: c => (Object.fromEntries(TIPOS)[c.tipo] || c.tipo || "").toString() }, docor: { t: "OR", val: c => c.doc_or ? "Subida" : "Falta" },
+  permiso: { t: "Permiso", val: c => c.doc_permiso ? "Subido" : c.matricula ? "Solo matrícula" : "Falta" }, acc: { t: "Accesorios", val: c => (c.accesorios || []).join(", ") + (c.marcacar ? " Marcacar" : "") },
+  lavado: { t: "Lavado", val: c => c.fin_at ? "Lavado" : c.prep_dia ? "Se prepara" : "Sin mandar" }
 };
 async function webBandeja() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
-  const listo = c => !!(c.doc_or && c.doc_permiso);   // con OR y permiso: listos para citar, arriba del todo
-  const L1 = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
+  // Arriba: los que tienen OR y matrícula (por permiso o escrita a mano), porque hay que citarlos ya
+  const listo = c => !!(c.doc_or && (c.doc_permiso || c.matricula)) && !sinEnt(c);
+  // Demo, expo y sustitutivos sin entrega van en la misma lista (se ven en la columna Tipo); al terminarlos desaparecen
+  const L1 = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !(sinEnt(c) && c.fin_at)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
   // Filtros por columna y orden al pulsar la cabecera
   const fil = S.bandFil || {}, ord = S.bandOrd;
-  const L = L1.filter(c => Object.entries(fil).every(([k, v]) => !v || (COLS_BAND[k].sel ? COLS_BAND[k].val(c) === v : norm(COLS_BAND[k].val(c)).includes(norm(v)))));
+  const L = L1.filter(c => Object.entries(fil).every(([k, v]) => !v || COLS_BAND[k].val(c) === v));
   if (ord) L.sort((a, b) => { const x = COLS_BAND[ord.k].val(a), y = COLS_BAND[ord.k].val(b); return (x === y ? 0 : x === "" ? 1 : y === "" ? -1 : x.localeCompare(y, "es", { numeric: true })) * ord.d; });
-  const SE = L0.filter(c => sinEnt(c) && !c.fin_at).sort((a, b) => (a.prep_dia || "9").localeCompare(b.prep_dia || "9"));   // terminados: fuera (quedan en Historial)
   const T = await db.tareas(L.filter(c => c.prep_dia).map(c => c.id));
   const lavado = c => c.fin_at ? `<span class="badge b-ok">Lavado ✓ ${F.corta(c.fin_at.slice(0, 10)).slice(0, 5)}</span>` : c.prep_dia ? `<span class="badge ${progreso(c, T).d ? "b-curso" : "b-pend"}">${progreso(c, T).d ? "Preparando" : "Se prepara"} ${F.corta(c.prep_dia).slice(0, 5)}</span>` : `<button class="ghost prepb" data-a="prepararYa" data-id="${c.id}">Preparar ya</button>`;
   const k = campa();
@@ -559,20 +560,18 @@ async function webBandeja() {
   S.cache.band = { L };
   const noDup = new Set(S.ajustes.noDuplicados || []), dups = posiblesDuplicados(L).filter(([a, b]) => !noDup.has([a.id, b.id].sort((x, y) => x - y).join("-")));
   const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
-  const TS = await db.tareas(SE.map(c => c.id)), PDs = (await db.pendientes()).filter(p => !p.cerrado);
-  const seccionSE = SE.length ? `<div class="sec" style="margin-top:22px">Preparar sin entrega (demo, expo, sustitutivo)</div>${SE.map(c => sinEntFila(c, TS, PDs, true)).join("")}` : "";
-  S._seccionSE = seccionSE;
   return `<div class="top"><h1>Citas pendientes</h1><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
   ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
   ${dups.map(([a, b]) => `<div class="remindbar dupbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} · ${esc(a.modelo)} · ${esc(bast8(a))} <i>(OR ${esc(a.or_num || "")})</i> y ${esc(b.cliente)} · ${esc(b.modelo)} · ${esc(bast8(b))} <i>(permiso ${esc(b.matricula || "")})</i></span>
     <span class="acts2">${a.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(a.doc_or)}">Ver OR</button>` : ""}${b.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(b.doc_permiso)}">Ver permiso</button>` : ""}<button class="addb okb2" data-a="unir" data-id="${a.id}" data-b="${b.id}">Sí, unir</button><button class="ghost" data-a="noUnir" data-id="${a.id}" data-b="${b.id}">No, son distintos</button></span></div>`).join("")}
   ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
   ${Object.values(fil).some(Boolean) ? `<div class="note">Mostrando ${L.length} de ${L1.length} · <button class="linkb" style="display:inline;padding:0" data-a="bandLimpiar">Quitar filtros</button></div>` : ""}
-  ${L1.length ? `<div class="day"><table class="tfil"><tr><th class="nro">Nº</th>${Object.entries(COLS_BAND).map(([k, d]) => `<th class="ord" data-a="bandOrden" data-k="${k}">${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}<th></th></tr>
-  <tr class="frow"><th></th>${Object.entries(COLS_BAND).map(([k, d]) => `<th>${d.sel ? `<select class="fcol" data-k="${k}"><option value="">Todos</option>${d.sel.map(o => `<option ${fil[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select>` : `<input class="fcol" id="fcol-${k}" data-k="${k}" value="${esc(fil[k] || "")}" placeholder="Filtrar">`}</th>`).join("")}<th></th></tr>
+  ${L1.length ? `<div class="day"><table class="tfil"><tr><th class="nro">Nº</th>${Object.entries(COLS_BAND).map(([k, d]) => { const vals = [...new Set(L1.map(c => COLS_BAND[k].val(c)))].sort((x, y) => (x || "~").localeCompare(y || "~", "es", { numeric: true }));
+    return `<th class="hf ${fil[k] || (ord && ord.k === k) ? "on" : ""}"><span>${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""} <i class="flecha">▾</i></span>${fil[k] ? `<small>${esc(fil[k] || "(vacío)")}</small>` : ""}
+    <select class="hsel" data-k="${k}" title="Ordenar o filtrar ${d.t}"><option value="" selected disabled hidden></option><optgroup label="Ordenar"><option value="__az">A → Z</option><option value="__za">Z → A</option>${ord && ord.k === k ? '<option value="__sinorden">Orden normal</option>' : ""}</optgroup><optgroup label="Mostrar">${fil[k] ? '<option value="__todos">Todos (quitar filtro)</option>' : ""}${vals.map(v => `<option value="${esc(v)}">${esc(v || "(vacío)")}</option>`).join("")}</optgroup></select></th>`; }).join("")}<th></th></tr>
   ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td class="nro" data-l="Nº">${i + 1}</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="${S.wview === "band" ? "editarDatos" : "editar"}" data-id="${c.id}" title="Añadir teléfono">Sin tlf</button>` : ""}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
   <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
-  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("") || '<tr><td colspan="13">Ningún coche con esos filtros</td></tr>'}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}${seccionSE}`;
+  <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}${sinEnt(c) ? '<span class="badge b-pur" title="No se cita: se prepara y desaparece al terminarlo">Sin cita</span>' : `<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>`}${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("") || '<tr><td colspan="13">Ningún coche con esos filtros</td></tr>'}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
 }
 function editarDatos(id) {
   const c = S.cache.band.L.find(x => x.id === id);
@@ -1612,7 +1611,9 @@ document.addEventListener("change", e => {
     t.value = prev; t.focus(); try { t.showPicker(); } catch (x) {}
     t.onchange = () => { if (!t.value) return; let op = [...el.options].find(o => o.value === t.value); if (!op) { op = new Option(t.value, t.value); el.querySelector('optgroup[label="Otras"]').insertBefore(op, el.querySelector('option[value="__otra"]')); } el.value = t.value; el.dataset.prev = t.value; el.dispatchEvent(new Event("change", { bubbles: true })); };
   } else if (el.tagName === "SELECT" && /^\d\d:\d\d$/.test(el.value)) el.dataset.prev = el.value;
-  if (el.classList.contains("fcol") && el.tagName === "SELECT") { S.bandFil = { ...(S.bandFil || {}), [el.dataset.k]: el.value }; render(); }
+  if (el.classList.contains("hsel")) { const k = el.dataset.k, v = el.value, f = { ...(S.bandFil || {}) };
+    if (v === "__az" || v === "__za") S.bandOrd = { k, d: v === "__az" ? 1 : -1 }; else if (v === "__sinorden") S.bandOrd = null; else if (v === "__todos") delete f[k]; else f[k] = v;
+    S.bandFil = f; render(); }
   if (el.id === "ffirma" && el.files[0]) intento(async () => { toast("Limpiando la firma…"); const png = await prepararFirma(el.files[0]); const path = "ajustes/firma_sello.png";
     await db.subirDoc(path, png, "image/png"); await db.guardarAjuste("firma", path); S.ajustes.firma = path; S._firma = null; toast("Firma y sello guardados"); render(); verFirma(); }, "Firma");
   if (el.id === "fmanuales" && el.files.length) subirManuales([...el.files]);
@@ -1678,12 +1679,6 @@ comprobarVersion(); setInterval(comprobarVersion, 5 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) comprobarVersion(); });
 arrancar().catch(e => { console.error(e); S.mode = "login"; render(); });
 
-// Filtro de texto en Citas pendientes: filtra al escribir sin perder el cursor
-document.addEventListener("input", e => {
-  const el = e.target; if (!el.classList || !el.classList.contains("fcol") || el.tagName !== "INPUT") return;
-  S.bandFil = { ...(S.bandFil || {}), [el.dataset.k]: el.value }; clearTimeout(S._ft);
-  S._ft = setTimeout(async () => { const id = el.id, pos = el.selectionStart; await render(); const n = document.getElementById(id); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 350);
-});
 
 // Si el móvil estuvo bloqueado o la pestaña dormida, se renueva la sesión antes de que falle nada
 document.addEventListener("visibilitychange", async () => {

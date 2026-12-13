@@ -650,3 +650,11 @@ body.modoapp #visorx{-webkit-user-select:auto;user-select:auto;touch-action:auto
 th.nro,td.nro{width:34px;text-align:center;color:#8a8a90;font-weight:700;font-variant-numeric:tabular-nums;padding-left:6px;padding-right:6px}
 @media (max-width:760px){td.nro{display:none}}
 .dupbar{flex-wrap:wrap;gap:8px}.dupbar i{color:#6e6e73;font-style:normal}
+table.tfil th.hf{position:relative;cursor:pointer;white-space:nowrap}
+table.tfil th.hf .flecha{font-style:normal;color:#9a9aa0;font-size:11px;margin-left:2px}
+table.tfil th.hf:hover .flecha,table.tfil th.hf.on .flecha{color:var(--red,#d7001b)}
+table.tfil th.hf.on{color:var(--red,#d7001b)}
+table.tfil th.hf small{display:block;font-weight:600;text-transform:none;letter-spacing:0;font-size:11px;color:var(--red,#d7001b);max-width:140px;overflow:hidden;text-overflow:ellipsis}
+table.tfil .hsel{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0;padding:0;border:0}
+.badge.b-pur{background:#efe6f7;color:#6b2fa0}
+@media (max-width:760px){table.tfil tr:first-child{display:none}}
