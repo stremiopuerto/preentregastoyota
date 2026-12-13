@@ -647,3 +647,5 @@ body.modoapp #visorx{-webkit-user-select:auto;user-select:auto;touch-action:auto
 .ojo{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:#6e6e73;padding:8px;cursor:pointer;border-radius:8px}.ojo:hover{background:#f1f1f3}
 .pinwrap .ojo{right:2px}
 .otrah{margin-top:6px;width:100%}
+th.nro,td.nro{width:34px;text-align:center;color:#8a8a90;font-weight:700;font-variant-numeric:tabular-nums;padding-left:6px;padding-right:6px}
+@media (max-width:760px){td.nro{display:none}}
