@@ -649,3 +649,4 @@ body.modoapp #visorx{-webkit-user-select:auto;user-select:auto;touch-action:auto
 .otrah{margin-top:6px;width:100%}
 th.nro,td.nro{width:34px;text-align:center;color:#8a8a90;font-weight:700;font-variant-numeric:tabular-nums;padding-left:6px;padding-right:6px}
 @media (max-width:760px){td.nro{display:none}}
+.dupbar{flex-wrap:wrap;gap:8px}.dupbar i{color:#6e6e73;font-style:normal}

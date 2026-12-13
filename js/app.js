@@ -46,6 +46,12 @@ const sinEnt = c => !c.entrega_fecha && (c.sin_entrega === true || ["expo", "dem
 const TAREAS_EXPO = ["Aspirar vehículos", "Repasar coches", "Cargar batería"];
 function tareasDe(c) {
   if (esExpo(c)) return [{ b: "Repasar exposición", items: TAREAS_EXPO.map((t, i) => ({ id: "x" + i, t })) }];
+  const carga = cargar100(c) ? [{ id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" }] : [];
+  if (c.trabajo === "accesorios") {   // solo montar accesorios: sin limpieza
+    const it = [...(c.accesorios || []).map((a, k) => ({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a })), ...(c.marcacar ? [{ id: "mc", t: "Marcacar", x: "OR" }] : []), ...carga];
+    return [{ b: "Solo accesorios · no limpiar", items: it.length ? it : [{ id: "obs", t: "Hacer lo que indican las observaciones", x: "MIGUEL" }] }];
+  }
+  if (c.trabajo === "repaso" && !c.repaso_de) return [{ b: "Repaso", items: [...REPASO.map((t, i) => ({ id: "r" + i, t })), ...carga] }];
   if (c.repaso_de) return [{ b: "Repaso", items: [...REPASO.map((t, i) => ({ id: "r" + i, t })), ...(cargar100(c) ? [{ id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" }] : [])] }];
   return CHECKLIST.map((blk, bi) => {
     const items = [];
@@ -80,7 +86,8 @@ function etiquetas(c) {
   if (c.prep_dia && c.prep_dia < F.hoy() && !c.fin_at) L.push(`<span class="l org">SIN TERMINAR DEL ${F.corta(c.prep_dia)}</span>`);
   if (["expo", "demo", "sustitutivo"].includes(c.tipo)) L.push(`<span class="l pur">${c.tipo.toUpperCase()}</span>`);
   if (c.tipo === "taxi") L.push(`<span class="l pur">TAXI</span>`);
-  if (c.repaso_de) L.push(`<span class="l teal">SOLO REPASAR</span>`);
+  if (c.repaso_de || c.trabajo === "repaso") L.push(`<span class="l teal">SOLO REPASAR</span>`);
+  if (c.trabajo === "accesorios") L.push(`<span class="l red">SOLO ACCESORIOS · NO LIMPIAR</span>`);
 
   if (c.manual && !c.or_num) L.push(`<span class="l grey">SIN OR</span>`);
   if (placasOficina(c)) L.push(`<span class="l blue">${c.paquete_postal ? "PLACAS EN OFICINA" : "ESPERANDO PAQUETE POSTAL"}</span>`);
@@ -226,7 +233,7 @@ async function renderFicha() {
    ${ks.length ? `<div class="key"><h4>OJO EN ESTE COCHE</h4>${ks.map(x => `<div>${esc(x)}</div>`).join("")}</div>` : ""}
    ${defs.map(d => `<div class="defect">${d.foto ? `<button class="ph" data-a="foto" data-p="${esc(d.foto)}">FOTO</button>` : ""}<div><b>Desperfecto</b> · ${esc(d.texto)}<br><small style="color:var(--mut)">${esc(P(d.creado_por).nombre)}${hora(d.creado_at) ? " · " + hora(d.creado_at) : ""}</small></div></div>`).join("")}
    <div class="prog"><div class="bar ${s.p === 100 ? "full" : ""}"><i style="width:${s.p}%"></i></div><small>${s.d}/${s.t}</small></div>
-   ${esExpo(c) ? "" : `<div class="aviso-limpieza"><b>USAR PRODUCTOS ADECUADOS</b>NO REPASAR CON TRAPO MOJADO: ENSUCIA MÁS QUE LIMPIA</div>`}
+   ${esExpo(c) || c.trabajo === "accesorios" ? "" : `<div class="aviso-limpieza"><b>USAR PRODUCTOS ADECUADOS</b>NO REPASAR CON TRAPO MOJADO: ENSUCIA MÁS QUE LIMPIA</div>`}
    ${tareasDe(c).map(b => `<div class="block"><h3>${b.b}<span>${b.items.filter(t => M[t.id]).length}/${b.items.length}</span></h3>
      ${b.items.map(t => { const m = M[t.id], na = m && m.estado !== "hecho"; return `<div class="task ${m && !na ? "done" : ""} ${na ? (m.estado === "no_trae" ? "nt" : "na") : ""}" data-a="tarea" data-t="${t.id}">
        <div class="box">${m ? (na ? (m.estado === "no_trae" ? "–" : "!") : "✓") : ""}</div><div class="txt"><div class="t">${esc(t.t)}${t.x ? `<span class="x">${t.x}</span>` : ""}</div>${na ? `<div style="font-size:12px;color:var(--mut)">${m.estado === "no_trae" ? "No trae" : "Falta · apuntado en Pendientes"}</div>` : ""}</div>
@@ -550,14 +557,15 @@ async function webBandeja() {
   const k = campa();
   const bolas = [...new Map(L.concat(prox).filter(c => c.bola_homologar === null && (c.accesorios || []).some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a))).map(c => [c.id, c])).values()];
   S.cache.band = { L };
-  const dups = posiblesDuplicados(L);
+  const noDup = new Set(S.ajustes.noDuplicados || []), dups = posiblesDuplicados(L).filter(([a, b]) => !noDup.has([a.id, b.id].sort((x, y) => x - y).join("-")));
   const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
   const TS = await db.tareas(SE.map(c => c.id)), PDs = (await db.pendientes()).filter(p => !p.cerrado);
   const seccionSE = SE.length ? `<div class="sec" style="margin-top:22px">Preparar sin entrega (demo, expo, sustitutivo)</div>${SE.map(c => sinEntFila(c, TS, PDs, true)).join("")}` : "";
   S._seccionSE = seccionSE;
   return `<div class="top"><h1>Citas pendientes</h1><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
   ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
-  ${dups.map(([a, b]) => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} (OR) y ${esc(b.cliente)} (permiso)</span><span><button class="ghost" data-a="unir" data-id="${a.id}" data-b="${b.id}">Unir en uno</button></span></div>`).join("")}
+  ${dups.map(([a, b]) => `<div class="remindbar dupbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Es el mismo coche?</b> ${esc(a.cliente)} · ${esc(a.modelo)} · ${esc(bast8(a))} <i>(OR ${esc(a.or_num || "")})</i> y ${esc(b.cliente)} · ${esc(b.modelo)} · ${esc(bast8(b))} <i>(permiso ${esc(b.matricula || "")})</i></span>
+    <span class="acts2">${a.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(a.doc_or)}">Ver OR</button>` : ""}${b.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(b.doc_permiso)}">Ver permiso</button>` : ""}<button class="addb okb2" data-a="unir" data-id="${a.id}" data-b="${b.id}">Sí, unir</button><button class="ghost" data-a="noUnir" data-id="${a.id}" data-b="${b.id}">No, son distintos</button></span></div>`).join("")}
   ${bolas.map(c => `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>¿Se homologa la bola?</b> ${esc(c.modelo)} · ${esc(c.cliente)}</span><span><button class="ghost" data-a="bola" data-id="${c.id}" data-v="1">Sí</button> <button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button></span></div>`).join("")}
   ${Object.values(fil).some(Boolean) ? `<div class="note">Mostrando ${L.length} de ${L1.length} · <button class="linkb" style="display:inline;padding:0" data-a="bandLimpiar">Quitar filtros</button></div>` : ""}
   ${L1.length ? `<div class="day"><table class="tfil"><tr><th class="nro">Nº</th>${Object.entries(COLS_BAND).map(([k, d]) => `<th class="ord" data-a="bandOrden" data-k="${k}">${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""}</th>`).join("")}<th></th></tr>
@@ -970,13 +978,31 @@ async function webLavadero() {
   const k = e => L.filter(c => estado(c, T, PD)[0] === e).length;
   const fila = (c, i) => { const s = progreso(c, T), [e, cls] = estado(c, T, PD);
     return `<tr class="${i % 2 ? "z" : ""} ${c.fin_at ? "lavfin" : ""}"><td class="nro" data-l="Nº">${i + 1}</td><td><span class="badge ${cls}">${e}</span></td><td><b>${esExpo(c) ? "Repasar exposición" : esc(c.modelo)}</b> ${motorBadge(c)}</td><td><b>${esExpo(c) ? "—" : esc(bast8(c))}</b></td><td>${c.matricula ? `<b>${esc(c.matricula)}</b>` : "—"}</td>
-    <td class="cli">${esc(c.cliente)}${c.prep_dia && c.prep_dia < d ? `<br><small class="koc">Sin terminar del ${F.corta(c.prep_dia).slice(0, 5)}</small>` : ""}${notas(c) ? `<br><small class="koc">${esc(notas(c))}</small>` : ""}</td>
+    <td class="cli">${esc(c.cliente)}${c.trabajo === "accesorios" ? '<br><small class="koc">SOLO ACCESORIOS · NO LIMPIAR</small>' : c.trabajo === "repaso" ? '<br><small class="koc">SOLO REPASAR</small>' : ""}${c.prep_dia && c.prep_dia < d ? `<br><small class="koc">Sin terminar del ${F.corta(c.prep_dia).slice(0, 5)}</small>` : ""}${notas(c) ? `<br><small class="koc">${esc(notas(c))}</small>` : ""}</td>
     <td>${c.entrega_fecha ? `${F.diaSemana(c.entrega_fecha).slice(0, 3)} ${cuando(c)}` : '<span class="mut">Sin cita</span>'}</td>
     <td style="min-width:120px"><div class="prog" style="margin:0"><div class="bar ${s.p === 100 ? "full" : ""}"><i style="width:${s.p}%"></i></div><small>${c.fin_at ? esc(P(c.fin_por).nombre || "") : s.p + "%"}</small></div></td>
-    <td style="white-space:nowrap"><button class="ghost" data-a="lavAbrir" data-id="${c.id}">Ver ficha</button> <button class="${c.fin_at ? "ghost" : "addb okb2"}" data-a="finToggle" data-id="${c.id}">${c.fin_at ? "Reabrir" : "Dar por terminado"}</button></td></tr>`; };
+    <td style="white-space:nowrap">${lapiz("lavEditar", c.id, "Qué hay que hacer, tipo, día y observaciones")} <button class="ghost" data-a="lavAbrir" data-id="${c.id}">Ver ficha</button> <button class="${c.fin_at ? "ghost" : "addb okb2"}" data-a="finToggle" data-id="${c.id}">${c.fin_at ? "Reabrir" : "Dar por terminado"}</button></td></tr>`; };
   return `<div class="top"><h1>Planning Lavadero</h1><div class="acts2"><button class="arr" data-a="lavDia" data-n="-1">‹</button><input type="date" id="lpick" value="${d}" style="width:auto;margin:0"><button class="arr" data-a="lavDia" data-n="1">›</button><button class="ghost" data-a="lavDia" data-n="0">Hoy</button></div></div>
   <div class="note"><b>${F.diaSemana(d)} ${F.corta(d)}</b>${F.festivo(d) ? " · FESTIVO" : ""} · ${L.length} coches · ${k("Sin empezar")} sin empezar · ${k("En curso")} en curso · ${k("Terminado")} terminados. Con «Dar por terminado» lo das por hecho tú: sale del lavadero y no pasa al día siguiente.</div>
   <div class="day"><table><tr><th class="nro">Nº</th><th>Estado</th><th>Modelo</th><th>Bastidor</th><th>Matrícula</th><th>Cliente</th><th>Entrega</th><th>Progreso</th><th></th></tr>${L.map(fila).join("") || '<tr><td colspan="9">No hay coches para este día</td></tr>'}</table></div>`;
+}
+
+function lavEditar(id) {
+  const c = S.cache.lav.L.find(x => x.id === id); S._lid = id;
+  const TR = [["", "Preparación completa (limpieza + checklist)"], ["accesorios", "Solo montar accesorios · NO limpiar"], ["repaso", "Solo repasar"]];
+  modal(`<h2>Lavadero · ${esc(c.modelo)}</h2><p>${esc(c.cliente)} · Bastidor ${esc(bast8(c))}</p>
+  <label>Qué hay que hacer</label><select id="ltr">${TR.map(([k, t]) => `<option value="${k}" ${(c.trabajo || "") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+  <div class="note" style="margin:6px 0 0">Los chicos lo ven en la app con su etiqueta y solo con las tareas que tocan.</div>
+  <div class="two"><div style="flex:1"><label>Tipo</label>${tipoSel("ltp", c.tipo)}</div><div style="flex:1"><label>Día de lavadero</label><input type="date" id="ldd" value="${esc(c.prep_dia || "")}"></div></div>
+  <label>Accesorios (separados por ;)</label><input id="lac" value="${esc((c.accesorios || []).join("; "))}">
+  <label>Observaciones · las ven los chicos arriba en rojo</label><input id="lno" value="${esc(c.notas || "")}" placeholder="HACER 1º, solo montar la bola…">
+  ${btns("Guardar", "guardarLav")}`, true);
+}
+async function guardarLav() {
+  const c = S.cache.lav.L.find(x => x.id === S._lid), tipo = $("#ltp").value;
+  const p = { trabajo: $("#ltr").value || null, tipo, prep_dia: $("#ldd").value || c.prep_dia, accesorios: $("#lac").value.split(";").map(x => x.trim()).filter(Boolean), notas: $("#lno").value.trim() || null };
+  if (["expo", "demo"].includes(tipo) && c.entrega_fecha && confirmar(`Los ${tipo.toUpperCase()} no se entregan. ¿Le quito la cita del ${F.corta(c.entrega_fecha)}?`)) Object.assign(p, { entrega_fecha: null, entrega_hora: null });
+  await intento(async () => { await db.cambiarCoche(c.id, p); cerrar(); toast("Guardado · los chicos ya lo ven así"); render(); });
 }
 
 // ----- WhatsApp -----
@@ -1335,7 +1361,7 @@ async function webHomo() {
 
 // ----- Historial (web) -----
 // ----- Registro de cambios (lo escribe la base de datos sola) -----
-const CAMPOS = { cliente: "Cliente", modelo: "Modelo", bastidor: "Bastidor", matricula: "Matrícula", or_num: "Nº OR", comercial: "Comercial", motor: "Motor", motor_ok: "Motor comprobado", renting: "Renting", paquete_postal: "Paquete postal", accesorios: "Accesorios", marcacar: "Marcacar", notas: "Observaciones", prep_dia: "Día de preparación", entrega_fecha: "Día de entrega", entrega_hora: "Hora de entrega", telefono: "Teléfono", repaso_de: "Solo repasar", bola_homologar: "Homologar bola", taxi_cierre: "Taxi: cierre", taxi_or: "Taxi: OR", taxi_docu: "Taxi: docu", taxi_toma: "Taxi: toma taquimétrica", entregado: "Taxi entregado", taxi_malaver: "Taxi llevado a Malaver", taxi_vuelta: "Taxi vuelto a la tienda", doc_or: "Documento OR", doc_permiso: "Documento permiso", fin_at: "Preparación terminada", fin_por: "Terminado por", wa_recordatorio: "WhatsApp recordatorio", wa_encuesta: "WhatsApp encuesta", tipo: "Tipo", manual: "Manual" };
+const CAMPOS = { cliente: "Cliente", modelo: "Modelo", bastidor: "Bastidor", matricula: "Matrícula", or_num: "Nº OR", comercial: "Comercial", motor: "Motor", motor_ok: "Motor comprobado", renting: "Renting", paquete_postal: "Paquete postal", accesorios: "Accesorios", marcacar: "Marcacar", notas: "Observaciones", prep_dia: "Día de preparación", entrega_fecha: "Día de entrega", entrega_hora: "Hora de entrega", telefono: "Teléfono", repaso_de: "Solo repasar", bola_homologar: "Homologar bola", taxi_cierre: "Taxi: cierre", taxi_or: "Taxi: OR", taxi_docu: "Taxi: docu", taxi_toma: "Taxi: toma taquimétrica", entregado: "Taxi entregado", trabajo: "Trabajo en lavadero", taxi_malaver: "Taxi llevado a Malaver", taxi_vuelta: "Taxi vuelto a la tienda", doc_or: "Documento OR", doc_permiso: "Documento permiso", fin_at: "Preparación terminada", fin_por: "Terminado por", wa_recordatorio: "WhatsApp recordatorio", wa_encuesta: "WhatsApp encuesta", tipo: "Tipo", manual: "Manual" };
 const valorCambio = (campo, v) => { if (v == null || v === "") return "—"; if (v === "true") return "Sí"; if (v === "false") return "No";
   if (campo === "fin_por" || campo === "creado_por") return P(v).nombre || v; if (/^\d{4}-\d{2}-\d{2}T/.test(v)) return F.fechaHoraDe(v); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return F.corta(v);
   if (campo === "comercial") return COMERCIALES[v] || v; if (/^doc_/.test(campo)) return "subido"; if (v.startsWith("[")) { try { return JSON.parse(v).join("; ") || "—"; } catch (e) {} } return v; };
@@ -1459,10 +1485,13 @@ const A = {
   homoManual: async e => { const c = await db.coche(+e.dataset.id), b = elegirBola(c), p = b && (S.ajustes.manuales || {})[b.ref]; if (!p) return toast("Ese manual aún no está subido en Ajustes");
     await intento(async () => descargar(await bytesDoc(p), `${(c.matricula || bast8(c)).toUpperCase()} MANUAL ${b.aim}.pdf`), "Manual"); },
   verFirma: () => verFirma(),
+  noUnir: async e => { const k = [+e.dataset.id, +e.dataset.b].sort((x, y) => x - y).join("-"), L = [...new Set([...(S.ajustes.noDuplicados || []), k])].slice(-300);
+    await intento(async () => { await db.guardarAjuste("noDuplicados", L); S.ajustes.noDuplicados = L; toast("Vale: no se vuelve a preguntar por estos dos"); render(); }); },
   verPin: () => { S._verPin = !S._verPin; pintarPin(); },
   verPw: () => { const i = $("#pw"); i.type = i.type === "password" ? "text" : "password"; i.focus(); },
   bandOrden: e => { const k = e.dataset.k, o = S.bandOrd; S.bandOrd = !o || o.k !== k ? { k, d: 1 } : o.d > 0 ? { k, d: -1 } : null; render(); },
   bandLimpiar: () => { S.bandFil = {}; render(); },
+  lavEditar: e => lavEditar(+e.dataset.id), guardarLav: () => guardarLav(),
   lavDia: e => { const n = +e.dataset.n, d0 = S.lday || F.hoy(); let d = n === 0 ? F.hoy() : F.sumar(d0, n); while (!F.laborable(d) && n !== 0) d = F.sumar(d, n); S.lday = d; render(); },
   lavAbrir: e => { S.mode = "m"; S.cur = +e.dataset.id; S._desdeWeb = true; render(); },
   motorRapido: e => { const id = +e.dataset.id; modal(`<h2>¿Qué motor es?</h2><p>La OR no lo aclara. Elige y no se vuelve a preguntar.</p>
