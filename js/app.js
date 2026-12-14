@@ -1061,7 +1061,8 @@ function abrirWA(id, tipo) {
 async function copiarImg(m) { try { const b = await (await fetch(S.ajustes.imgs[m])).blob(); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Copiada. En el chat pulsa Ctrl+V"); } catch (e) { toast("No se pudo copiar: arrástrala al chat"); } }
 
 // ----- Taxis -----
-const necesitaToma = c => !/corolla sedan|bz4x/i.test(c.modelo || "");
+// Toma taquimétrica: todos los taxis salvo Corolla Sedan y bZ4X, y salvo los que marques a mano como «no lleva»
+const necesitaToma = c => !/corolla sedan|bz4x/i.test(c.modelo || "") && !(S.ajustes.sinToma || {})[c.id];
 const taxiOk = c => c.taxi_cierre && c.taxi_or && c.taxi_docu && (!necesitaToma(c) || c.taxi_toma);
 // Etapas de un taxi: cierre → (OR) → día de lavado (lo eliges tú) → lavado → Malaver rotula → lo entrega Malaver, o vuelve y lo entregas tú
 const etapaTaxi = c => c.entregado ? 6 : (c.taxi_vuelta || c.entrega_fecha) ? 5 : c.taxi_malaver ? 4 : c.fin_at ? 3 : c.prep_dia ? 2 : 1;
@@ -1079,7 +1080,7 @@ async function webTaxis() {
     if (e === 4) return `<small class="mut">Desde ${F.corta(c.taxi_malaver).slice(0, 5)}</small> <button class="ghost" data-a="taxiFin" data-id="${c.id}">✓ Lo entregó Malaver</button> <button class="ghost" data-a="taxiVuelta" data-id="${c.id}">Vuelve a la tienda</button>`;
     return `<button class="ghost" data-a="taxiMalaver" data-id="${c.id}" ${e === 3 ? "" : 'title="Aún no está lavado"'}>Llevado a Malaver</button> <button class="ghost" data-a="taxiYo" data-id="${c.id}">Lo entrego yo</button>`; };
   const fila = (c, k) => `<tr class="${k % 2 ? "z" : ""}"><td class="nro" data-l="Nº">${k + 1}</td><td><b>${esc(c.modelo)}</b></td><td class="cli">${esc(c.cliente)}${c.notas ? `<br><small class="koc">${esc(c.notas)}</small>` : ""}</td><td>${esc(bast8(c))}</td><td>${chk(c, "taxi_cierre", "Marcar")}</td><td>${c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver</button>` : chk(c, "taxi_or", "Marcar")}</td><td>${(S.ajustes.docus || {})[c.id] && c.taxi_docu ? `<button class="vdoc ok" data-a="doc" data-p="${esc(S.ajustes.docus[c.id])}">Ver</button>` : chk(c, "taxi_docu", "Marcar")}</td>
-  <td>${!necesitaToma(c) ? '<span style="color:#b0b0b6">No aplica</span>' : c.taxi_toma ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="taxi_toma" title="Pulsa para desmarcar">✓</button> <small style="color:var(--mut)">${F.corta(c.taxi_toma).slice(0, 5)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button>`}</td>
+  <td>${!necesitaToma(c) ? `<span style="color:#b0b0b6">No aplica</span>${(S.ajustes.sinToma || {})[c.id] ? ` <button class="mini" data-a="tomaSi" data-id="${c.id}" title="Volver a pedir toma">deshacer</button>` : ""}` : c.taxi_toma ? `<button class="okc tick" data-a="taxiChk" data-id="${c.id}" data-k="taxi_toma" title="Pulsa para desmarcar">✓</button> <small style="color:var(--mut)">${F.corta(c.taxi_toma).slice(0, 5)}</small>` : `<button class="ghost warnb" data-a="taxiToma" data-id="${c.id}">Pedir toma</button> <button class="mini" data-a="tomaNo" data-id="${c.id}" title="Este coche no lleva toma taquimétrica">No lleva</button>`}</td>
   <td>${lavado(c)}</td><td class="tdest">${destino(c)}</td><td class="pencell">${lapiz("taxiEditar", c.id, "Editar taxi")}</td></tr>`;
   const cab = `<tr><th class="nro">Nº</th><th>Modelo</th><th>Cliente</th><th>Bastidor</th><th>Cierre</th><th>OR</th><th>Docu</th><th>Toma</th><th>Lavadero</th><th>Malaver / entrega</th><th></th></tr>`;
   const grupos = ent ? [6] : [1, 2, 3, 4, 5];
@@ -1549,6 +1550,8 @@ const A = {
   taxiEnt: () => { S.taxiEnt = !S.taxiEnt; render(); },
   taxiEditar: e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); S._tid = c.id;
     modal(`<h2>Editar taxi</h2><div class="two"><div style="flex:1"><label>Cliente</label><input id="tc" value="${esc(c.cliente)}"></div><div style="flex:1"><label>Modelo</label>${modeloIn("tm", c.modelo)}</div></div>
+    <label>Tipo · si no es taxi, cámbialo y pasa a Citas pendientes</label>${tipoSel("ttp", c.tipo)}
+    <label class="chkl"><input type="checkbox" id="tbola" ${c.bola_homologar ? "checked" : ""}> Homologar bola de remolque</label>
     <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="tb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="tmat" value="${esc(c.matricula || "")}"></div></div>
     <div class="two"><div style="flex:1"><label>Día de preparación</label><input type="date" id="td" value="${esc(c.prep_dia || "")}"></div><div style="flex:1"><label>Nº OR</label><input id="tor" value="${esc(c.or_num || "")}"></div></div>
     <div class="two"><div style="flex:1"><label>Llevado a Malaver</label><input type="date" id="tmal" value="${esc(c.taxi_malaver || "")}"></div><div style="flex:1"><label>Vuelto a la tienda</label><input type="date" id="tvue" value="${esc(c.taxi_vuelta || "")}"></div></div>
@@ -1556,7 +1559,7 @@ const A = {
     <div class="chkrow"><label class="chkl"><input type="checkbox" id="xfin" ${c.fin_at ? "checked" : ""}> Preparación terminada</label></div><button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
     <div class="two"><button class="btn grey" data-a="borrarCoche" data-id="${c.id}">Borrar taxi</button><button class="btn redf" data-a="guardarTaxiEd">Guardar</button></div>`, true); },
   guardarTaxiEd: async () => { const c = S.cache.taxi.L.find(x => x.id === S._tid);
-    const p = leerExtras(c, { cliente: $("#tc").value.trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#tmat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#td").value || null, or_num: $("#tor").value.trim() || null, notas: $("#tno").value.trim() || null, taxi_malaver: $("#tmal").value || null, taxi_vuelta: $("#tvue").value || null });
+    const p = leerExtras(c, { cliente: $("#tc").value.trim().toUpperCase(), modelo: $("#tm").value.trim(), bastidor: $("#tb").value.replace(/\s/g, "").toUpperCase() || null, matricula: $("#tmat").value.replace(/\s/g, "").toUpperCase() || null, prep_dia: $("#td").value || null, or_num: $("#tor").value.trim() || null, notas: $("#tno").value.trim() || null, taxi_malaver: $("#tmal").value || null, taxi_vuelta: $("#tvue").value || null, tipo: $("#ttp").value, bola_homologar: $("#tbola").checked ? true : (c.bola_homologar ? false : c.bola_homologar) });
     await intento(async () => { await db.cambiarCoche(c.id, p); cerrar(); toast("Taxi guardado"); render(); }); },
   finToggle: async e => { const c = await db.coche(+e.dataset.id);
     if (c.fin_at && !confirmar("¿Reabrir? Los chicos lo verán otra vez como pendiente de terminar.")) return;
@@ -1568,6 +1571,8 @@ const A = {
     toast("Buscando el teléfono en la OR…");
     try { const t = leerTelefono(await textoDoc(c.doc_or)); if (t) { await db.cambiarCoche(id, { telefono: t }); toast("Teléfono " + t + " leído de la OR"); return render(); } } catch (x) { console.error(x); }
     toast("La OR no trae teléfono: escríbelo a mano"); abrir(); },
+  tomaNo: async e => { const m = { ...(S.ajustes.sinToma || {}), [+e.dataset.id]: true }; await intento(async () => { await db.guardarAjuste("sinToma", m); S.ajustes.sinToma = m; toast("Sin toma taquimétrica para este coche"); render(); }); },
+  tomaSi: async e => { const m = { ...(S.ajustes.sinToma || {}) }; delete m[+e.dataset.id]; await intento(async () => { await db.guardarAjuste("sinToma", m); S.ajustes.sinToma = m; render(); }); },
   waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString() }); cerrar(); toast("Marcado como enviado"); render(); }); },
   waNo: () => { cerrar(); toast("Sigue pendiente de enviar"); },
   waDeshacer: async e => { if (!confirmar("¿Marcar como NO enviado?")) return; await intento(async () => { await db.cambiarCoche(+e.dataset.id, e.dataset.t === "rec" ? { wa_recordatorio: null } : { wa_encuesta: null }); render(); }); },
