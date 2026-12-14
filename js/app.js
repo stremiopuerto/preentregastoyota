@@ -1,7 +1,7 @@
 import * as db from "./db.js";
 import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
 import * as F from "./fechas.js";
-import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas, numerosPorPagina } from "./lector.js";
+import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, leerTelefono, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas, numerosPorPagina } from "./lector.js";
 
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -44,11 +44,14 @@ const bast8 = c => c.bastidor ? c.bastidor.slice(-8) : (c.chasis6 || "—");   /
 // Coches que se preparan pero no se citan: demo y expo (vengan de OR o se creen a mano) y los sustitutivos dados de alta como «sin entrega»
 const sinEnt = c => !c.entrega_fecha && (c.sin_entrega === true || ["expo", "demo"].includes(c.tipo) || (c.manual && c.tipo === "sustitutivo" && /SIN ENTREGA/.test(c.cliente || "")));
 const TAREAS_EXPO = ["Aspirar vehículos", "Repasar coches", "Cargar batería"];
+// La toma taquimétrica y las homologaciones son trámites, no accesorios que se monten
+const esTramite = a => /TAQUIM|TACOGRAF|HOMOLOGACI/i.test(a || "");
+const accesoriosDe = c => (c.accesorios || []).map((a, k) => ({ a, k })).filter(x => !esTramite(x.a));
 function tareasDe(c) {
   if (esExpo(c)) return [{ b: "Repasar exposición", items: TAREAS_EXPO.map((t, i) => ({ id: "x" + i, t })) }];
   const carga = cargar100(c) ? [{ id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" }] : [];
   if (c.trabajo === "accesorios") {   // solo montar accesorios: sin limpieza
-    const it = [...(c.accesorios || []).map((a, k) => ({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a })), ...(c.marcacar ? [{ id: "mc", t: "Marcacar", x: "OR" }] : []), ...carga];
+    const it = [...accesoriosDe(c).map(({ a, k }) => ({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a })), ...(c.marcacar ? [{ id: "mc", t: "Marcacar", x: "OR" }] : []), ...carga];
     return [{ b: "Solo accesorios · no limpiar", items: it.length ? it : [{ id: "obs", t: "Hacer lo que indican las observaciones", x: "MIGUEL" }] }];
   }
   if (c.trabajo === "repaso" && !c.repaso_de) return [{ b: "Repaso", items: [...REPASO.map((t, i) => ({ id: "r" + i, t })), ...carga] }];
@@ -64,7 +67,7 @@ function tareasDe(c) {
     });
     if (bi === 2) {
       if (cargar100(c)) items.splice(2, 0, { id: "carga", t: "Cargado al 100 %", x: c.motor === "electrico" ? "ELÉCTRICO" : "ENCHUFABLE" });
-      (c.accesorios || []).forEach((a, k) => items.push({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a }));
+      accesoriosDe(c).forEach(({ a, k }) => items.push({ id: "acc" + k, t: a, x: "ACCESORIO", opt: "falta", acc: a }));
       if (c.marcacar) items.push({ id: "mc", t: "Marcacar", x: "OR" });
       if (dudoso(c)) items.splice(2, 0, { id: "cargadud", t: "Mirar si es enchufable o eléctrico: si lo es, cargar al 100 %", x: "COMPROBAR" });
     }
@@ -79,7 +82,7 @@ function estado(c, T, PD) {
   if (c.fin_at) return ["Terminado", "b-ok"];
   return progreso(c, T).d > 0 ? ["En curso", "b-curso"] : ["Sin empezar", "b-pend"];
 }
-const faltan = (c, T) => (c.accesorios || []).filter((a, k) => marcasDe(c, T)["acc" + k]?.estado === "falta");
+const faltan = (c, T) => accesoriosDe(c).filter(({ k }) => marcasDe(c, T)["acc" + k]?.estado === "falta").map(x => x.a);
 const cuando = c => esExpo(c) ? "Aspirar · repasar · cargar batería" : c.entrega_fecha ? `${F.corta(c.entrega_fecha)} · ${c.entrega_hora || ""}h` : (c.tipo === "taxi" ? "Taxi" : "Sin cita");
 function etiquetas(c) {
   const L = [];
@@ -94,7 +97,7 @@ function etiquetas(c) {
   notas(c).forEach(n => L.push(`<span class="l red">${esc(n)}</span>`));
   return `<div class="lab">${L.join("")}</div>`;
 }
-const claves = c => [...(c.accesorios || []).map(a => "Accesorio: " + a), ...(cargar100(c) ? ["Cargar al 100 %"] : []), ...(dudoso(c) ? ["¿Enchufable? Comprobar"] : []), ...(c.marcacar ? ["Marcacar"] : []), ...(isLC(c) ? ["Rueda de repuesto"] : [])];
+const claves = c => [...accesoriosDe(c).map(({ a }) => "Accesorio: " + a), ...(cargar100(c) ? ["Cargar al 100 %"] : []), ...(dudoso(c) ? ["¿Enchufable? Comprobar"] : []), ...(c.marcacar ? ["Marcacar"] : []), ...(isLC(c) ? ["Rueda de repuesto"] : [])];
 const matHTML = c => esExpo(c) ? "" : !c.matricula ? `<span class="mat none">${placasOficina(c) && !c.paquete_postal ? "Esperando paquete" : "Sin matrícula"}</span>` : `<span class="mat ${placasOficina(c) ? "blue" : ""}">${esc(c.matricula)}</span>`;
 function tarjeta(c, T, PD) {
   const s = progreso(c, T), [e, cls] = estado(c, T, PD), fin = c.fin_at && e === "Terminado", fl = faltan(c, T);
@@ -381,7 +384,7 @@ async function webPlan() {
   S.cache.plan = { L };
   const sg = id => (SG.find(x => x.coche_id === id) || {}).valor || "ACTIVAR";
   const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
-  const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="${S.wview === "band" ? "editarDatos" : "editar"}" data-id="${c.id}" title="Añadir teléfono">Sin tlf</button>` : ""}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
+  const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="telOR" data-id="${c.id}" title="Buscarlo en la OR o añadirlo a mano">Sin tlf</button>` : ""}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
    <td data-l="Seguro">${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
    <td data-l="Observ.">${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td data-l="Preparación">${prepCell(c)}</td><td class="docsc" data-l="Documentos">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td class="pencell">${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
   const fe = estadoDia(S.pday);
@@ -540,7 +543,7 @@ const COLS_BAND = {
   modelo: { t: "Modelo", val: c => c.modelo || "" }, bastidor: { t: "Bastidor", val: c => c.bastidor ? bast8(c) : "" }, matricula: { t: "Matrícula", val: c => c.matricula || "" },
   or: { t: "Nº OR", val: c => c.or_num || "" }, cliente: { t: "Cliente", val: c => c.cliente || "" }, comercial: { t: "Comercial", val: c => COMERCIALES[c.comercial] || c.comercial || "" },
   tipo: { t: "Tipo", val: c => (Object.fromEntries(TIPOS)[c.tipo] || c.tipo || "").toString() }, docor: { t: "OR", val: c => c.doc_or ? "Subida" : "Falta" },
-  permiso: { t: "Permiso", val: c => c.doc_permiso ? "Subido" : c.matricula ? "Solo matrícula" : "Falta" }, acc: { t: "Accesorios", val: c => (c.accesorios || []).join(", ") + (c.marcacar ? " Marcacar" : "") },
+  permiso: { t: "Permiso", val: c => c.doc_permiso ? "Subido" : c.matricula ? "Solo matrícula" : "Falta" }, acc: { t: "Accesorios", val: c => accesoriosDe(c).map(x => x.a).join(", ") + (c.marcacar ? " Marcacar" : "") },
   lavado: { t: "Lavado", val: c => c.fin_at ? "Lavado" : c.prep_dia ? "Se prepara" : "Sin mandar" }
 };
 async function webBandeja() {
@@ -569,8 +572,8 @@ async function webBandeja() {
   ${L1.length ? `<div class="day"><table class="tfil"><tr><th class="nro">Nº</th>${Object.entries(COLS_BAND).map(([k, d]) => { const vals = [...new Set(L1.map(c => COLS_BAND[k].val(c)))].sort((x, y) => (x || "~").localeCompare(y || "~", "es", { numeric: true }));
     return `<th class="hf ${fil[k] || (ord && ord.k === k) ? "on" : ""}"><span>${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""} <i class="flecha">▾</i></span>${fil[k] ? `<small>${esc(fil[k] || "(vacío)")}</small>` : ""}
     <select class="hsel" data-k="${k}" title="Ordenar o filtrar ${d.t}"><option value="" selected disabled hidden></option><optgroup label="Ordenar"><option value="__az">A → Z</option><option value="__za">Z → A</option>${ord && ord.k === k ? '<option value="__sinorden">Orden normal</option>' : ""}</optgroup><optgroup label="Mostrar">${fil[k] ? '<option value="__todos">Todos (quitar filtro)</option>' : ""}${vals.map(v => `<option value="${esc(v)}">${esc(v || "(vacío)")}</option>`).join("")}</optgroup></select></th>`; }).join("")}<th></th></tr>
-  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td class="nro" data-l="Nº">${i + 1}</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="${S.wview === "band" ? "editarDatos" : "editar"}" data-id="${c.id}" title="Añadir teléfono">Sin tlf</button>` : ""}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
-  <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc((c.accesorios || []).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}</td>
+  ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td class="nro" data-l="Nº">${i + 1}</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td data-l="Nº OR">${esc(c.or_num || "—")}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}${faltaTel(c) ? ` <button class="badge b-yel" style="border:0;cursor:pointer" data-a="telOR" data-id="${c.id}" title="Buscarlo en la OR o añadirlo a mano">Sin tlf</button>` : ""}</b>${c.renting ? ` <span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td><td data-l="Tipo">${tipoTxt(c.tipo)}</td>
+  <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="koc">Falta</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="koc">Falta</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc(accesoriosDe(c).map(x => x.a).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}${(c.accesorios || []).some(esTramite) ? ' <span class="badge b-curso" title="Trámite, no accesorio">Toma taquimétrica</span>' : ""}</td>
   <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}${sinEnt(c) ? '<span class="badge b-pur" title="No se cita: se prepara y desaparece al terminarlo">Sin cita</span>' : `<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>`}${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("") || '<tr><td colspan="13">Ningún coche con esos filtros</td></tr>'}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
 }
 function editarDatos(id) {
@@ -963,7 +966,7 @@ async function webVivo() {
   L.forEach(c => {
     PD.filter(p => p.coche_id === c.id).forEach(p => al.push(`<div class="item" style="${p.tipo === "def" ? "background:var(--badbg);border-color:#f5c2c8" : "background:var(--yel);border-color:var(--yelline)"}">${p.tipo === "def" ? "Desperfecto" : "Falta"}: <b>${esc(p.texto)}</b><div class="line">${esc(c.modelo)} · ${esc(c.cliente)} · ${esc(P(p.creado_por).nombre)} · ${F.horaDe(p.creado_at)}</div></div>`));
     if (c.fin_at) al.push(`<div class="item ok"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> terminado<div class="line">${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div></div>`);
-    if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo" && !esExpo(c) && !sinEnt(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
+    if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo" && c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
   });
   return `<div class="top"><h1>${liveDot(true)}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>
@@ -1012,7 +1015,10 @@ const waTo = (tel, txt) => "https://wa.me/34" + (tel || "").replace(/\D/g, "").r
 async function pendWA() {
   const man = F.laborableSiguiente(F.hoy());
   const R = (await db.cochesEntrega(man, man)).filter(c => !c.wa_recordatorio);
-  const E = (await db.cochesEntrega(F.sumar(F.hoy(), -9), F.sumar(F.hoy(), -2))).filter(c => !c.wa_encuesta && c.telefono);
+  const E0 = await db.cochesEntrega(F.sumar(F.hoy(), -16), F.sumar(F.hoy(), -2)), hace7 = Date.now() - 7 * 864e5;
+  // El teléfono se borra 7 días después de enviar la encuesta (así se puede deshacer si no llegó a enviarse)
+  for (const c of E0.filter(c => c.wa_encuesta && c.telefono && Date.parse(c.wa_encuesta) < hace7)) { try { await db.cambiarCoche(c.id, { telefono: null }); c.telefono = null; } catch (e) {} }
+  const E = E0.filter(c => c.telefono && (!c.wa_encuesta || Date.parse(c.wa_encuesta) >= hace7) && (c.wa_encuesta || c.entrega_fecha >= F.sumar(F.hoy(), -9)));
   return { man, R, E, n: R.length + E.length };
 }
 function textoRec(c) {
@@ -1034,9 +1040,9 @@ async function webWA() {
   return `<div class="top"><h1>WhatsApp de hoy</h1></div>
   <div class="sec">1 · Recordar la cita · entregas del ${F.diaSemana(man).toLowerCase()} ${F.corta(man)} · ${R.length} por enviar</div>
   <div class="day"><table>${todosMan.sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || "")).map((c, k) => fila(c, k, "rec")).join("") || "<tr><td>Sin entregas ese día</td></tr>"}</table></div>
-  <div class="sec">2 · Pedir la encuesta · entregados hace 2 días o más · ${E.length} por enviar</div>
+  <div class="sec">2 · Pedir la encuesta · entregados hace 2 días o más · ${E.filter(c => !c.wa_encuesta).length} por enviar</div>
   <div class="day"><table>${E.map((c, k) => fila(c, k, "enc")).join("") || "<tr><td>Nada pendiente</td></tr>"}</table></div>
-  <div class="note">Después de enviar la encuesta, el teléfono del cliente se borra automáticamente.</div>`;
+  <div class="note">Solo se marca como enviado si confirmas que lo enviaste. Si te equivocas, pulsa «Enviado ✓» para deshacerlo. El teléfono del cliente se borra solo 7 días después de enviar la encuesta.</div>`;
 }
 function abrirWA(id, tipo) {
   const c = S.cache.wa.L.find(x => x.id === id);
@@ -1048,7 +1054,9 @@ function abrirWA(id, tipo) {
   ${img ? `<div class="steps"><b>1.</b> Pulsa <b>Abrir WhatsApp</b> y envía el texto.<br><b>2.</b> Pulsa <b>Copiar infografía</b> y en el chat haz <b>Ctrl+V</b>.<div style="display:flex;gap:10px;align-items:center;margin-top:8px"><img src="${img}" style="height:60px;border-radius:6px"><button class="ghost" data-a="copiarImg" data-m="${esc(c.modelo)}">Copiar infografía</button></div></div>` : ""}
   <div class="two"><button class="btn grey" data-a="cerrar">Cancelar</button><a class="btn wa2" id="wl" href="${waTo(c.telefono, txt)}" target="_blank" rel="noopener">Abrir WhatsApp</a></div>`, true);
   $("#rx").oninput = () => $("#wl").href = waTo(c.telefono, $("#rx").value);
-  $("#wl").onclick = () => setTimeout(async () => { await intento(() => db.cambiarCoche(id, tipo === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString(), telefono: null })); cerrar(); render(); }, 400);
+  // No se marca nada hasta que confirmes que de verdad lo enviaste
+  $("#wl").onclick = () => setTimeout(() => modal(`<h2>¿Has enviado el WhatsApp?</h2><p>${esc(c.cliente)} · ${tipo === "rec" ? "recordatorio de la cita" : "encuesta"}</p>
+    <div class="two"><button class="btn grey" data-a="waNo">No, no lo envié</button><button class="btn wa2" data-a="waSi" data-id="${id}" data-t="${tipo}">Sí, enviado</button></div>`), 600);
 }
 async function copiarImg(m) { try { const b = await (await fetch(S.ajustes.imgs[m])).blob(); await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("Copiada. En el chat pulsa Ctrl+V"); } catch (e) { toast("No se pudo copiar: arrástrala al chat"); } }
 
@@ -1555,6 +1563,13 @@ const A = {
     if (!c.fin_at && !confirmar(`¿Das por terminado ${c.modelo} · ${c.cliente}? Sale del planning del lavadero y no pasa al día siguiente, aunque queden tareas sin marcar.`)) return;
     await intento(async () => { await db.cambiarCoche(c.id, c.fin_at ? { fin_at: null, fin_por: null } : { fin_at: new Date().toISOString(), fin_por: S.uid }); toast(c.fin_at ? "Reabierto" : "Marcado terminado"); render(); }); },
   reabrirP: async e => { await intento(async () => { await db.reabrirPendiente(+e.dataset.id); toast("Vuelve a pendientes"); render(); }); },
+  telOR: async e => { const id = +e.dataset.id, c = await db.coche(id), abrir = () => S.wview === "band" ? editarDatos(id) : editarCita(id);
+    if (!c.doc_or) return abrir();
+    toast("Buscando el teléfono en la OR…");
+    try { const t = leerTelefono(await textoDoc(c.doc_or)); if (t) { await db.cambiarCoche(id, { telefono: t }); toast("Teléfono " + t + " leído de la OR"); return render(); } } catch (x) { console.error(x); }
+    toast("La OR no trae teléfono: escríbelo a mano"); abrir(); },
+  waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString() }); cerrar(); toast("Marcado como enviado"); render(); }); },
+  waNo: () => { cerrar(); toast("Sigue pendiente de enviar"); },
   waDeshacer: async e => { if (!confirmar("¿Marcar como NO enviado?")) return; await intento(async () => { await db.cambiarCoche(+e.dataset.id, e.dataset.t === "rec" ? { wa_recordatorio: null } : { wa_encuesta: null }); render(); }); },
   taxiToma: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { taxi_toma: F.hoy() })); toast("Toma marcada como pedida"); render(); },
   taxiFin: async e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); await intento(() => db.cambiarCoche(+e.dataset.id, { entregado: !c.entregado })); toast(c.entregado ? "Vuelve a taxis en curso" : "Pasa a Taxis entregados"); render(); },
