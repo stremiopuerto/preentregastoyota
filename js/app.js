@@ -1054,7 +1054,8 @@ async function pendWA() {
   const E0 = await db.cochesEntrega(F.sumar(F.hoy(), -16), F.sumar(F.hoy(), -2)), hace7 = Date.now() - 7 * 864e5;
   // El teléfono se borra 7 días después de enviar la encuesta (así se puede deshacer si no llegó a enviarse)
   for (const c of E0.filter(c => c.wa_encuesta && c.telefono && Date.parse(c.wa_encuesta) < hace7)) { try { await db.cambiarCoche(c.id, { telefono: null }); c.telefono = null; } catch (e) {} }
-  const E = E0.filter(c => c.telefono && (!c.wa_encuesta || Date.parse(c.wa_encuesta) >= hace7) && (c.wa_encuesta || c.entrega_fecha >= F.sumar(F.hoy(), -9)));
+  const om = new Set(S.ajustes.waOmitir || []);
+  const E = E0.filter(c => c.telefono && !om.has(c.id) && (!c.wa_encuesta || Date.parse(c.wa_encuesta) >= hace7) && (c.wa_encuesta || c.entrega_fecha >= F.sumar(F.hoy(), -9)));
   return { man, R, E, n: R.length + E.length };
 }
 function textoRec(c) {
@@ -1067,18 +1068,34 @@ function textoRec(c) {
   return t.replace(/\n{3,}/g, "\n\n").trim();
 }
 const textoEnc = c => (S.ajustes.txt_enc || TXT_ENCUESTA).replace("{nombre}", nombreDe(c) ? " " + nombreDe(c) : "").replace("{modelo}", c.modelo || "coche");
+const diaLocal = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 async function webWA() {
-  const { man, R, E } = await pendWA();
-  const todosMan = await db.cochesEntrega(man, man);
-  S.cache.wa = { L: [...todosMan, ...E] };
+  const hoy = F.hoy(), D = S.waDia || hoy, dias = F.semanaDe(D), lun = dias[0];
+  await pendWA();                                              // borra los teléfonos de encuestas de hace más de 7 días
+  const todos = await db.cochesEntrega(F.sumar(lun, -16), F.sumar(lun, 10)), desde = S.ajustes.waDesde || "", om = new Set(S.ajustes.waOmitir || []);
+  S.cache.wa = { L: todos };
+  const enviado = (c, k) => c[k] && c[k] >= desde;
+  const envRec = d => todos.filter(c => enviado(c, "wa_recordatorio") && diaLocal(c.wa_recordatorio) === d);
+  const envEnc = d => todos.filter(c => enviado(c, "wa_encuesta") && diaLocal(c.wa_encuesta) === d);
+  const tocaRec = d => d < hoy ? [] : todos.filter(c => c.entrega_fecha === F.laborableSiguiente(d) && !c.wa_recordatorio).sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || ""));
+  const tocaEnc = d => d < hoy ? [] : todos.filter(c => c.telefono && !c.wa_encuesta && !om.has(c.id) && c.entrega_fecha <= F.sumar(d, -2) && c.entrega_fecha >= F.sumar(d, -9) && (!desde || c.entrega_fecha >= desde.slice(0, 10) || d === hoy)).sort((a, b) => a.entrega_fecha.localeCompare(b.entrega_fecha));
   const tel = c => !c.telefono ? '<span class="badge b-yel">Sin teléfono</span>' : movil(c.telefono) ? esc(c.telefono) : `<span class="koc">${esc(c.telefono)}</span> <span class="badge b-yel">Fijo</span>`;
-  const fila = (c, k, tipo) => `<tr class="${k % 2 ? "z" : ""}"><td class="nro" data-l="Nº">${k + 1}</td><td><b>${tipo === "rec" ? esc(c.entrega_hora) + "h" : F.corta(c.entrega_fecha)}</b></td><td class="cli">${esc(c.cliente)}</td><td>${esc(c.modelo)}</td><td>${tel(c)}</td><td style="text-align:right">${(tipo === "rec" ? c.wa_recordatorio : c.wa_encuesta) ? `<button class="badge b-ok" style="border:0;cursor:pointer" data-a="waDeshacer" data-t="${tipo}" data-id="${c.id}" title="Pulsa si no llegó a enviarse">Enviado ✓</button>` : `<button class="wa" data-a="wa" data-t="${tipo}" data-id="${c.id}">${movil(c.telefono) ? "Enviar" : "Añadir móvil"}</button>`}</td></tr>`;
-  return `<div class="top"><h1>WhatsApp de hoy</h1></div>
-  <div class="sec">1 · Recordar la cita · entregas del ${F.diaSemana(man).toLowerCase()} ${F.corta(man)} · ${R.length} por enviar</div>
-  <div class="day"><table>${todosMan.sort((a, b) => (a.entrega_hora || "").localeCompare(b.entrega_hora || "")).map((c, k) => fila(c, k, "rec")).join("") || "<tr><td>Sin entregas ese día</td></tr>"}</table></div>
-  <div class="sec">2 · Pedir la encuesta · entregados hace 2 días o más · ${E.filter(c => !c.wa_encuesta).length} por enviar</div>
-  <div class="day"><table>${E.map((c, k) => fila(c, k, "enc")).join("") || "<tr><td>Nada pendiente</td></tr>"}</table></div>
-  <div class="note">Solo se marca como enviado si confirmas que lo enviaste. Si te equivocas, pulsa «Enviado ✓» para deshacerlo. El teléfono del cliente se borra solo 7 días después de enviar la encuesta.</div>`;
+  const cal = dias.map(d => { const p = d < hoy, n = p ? envRec(d).length + envEnc(d).length : 0, r = tocaRec(d).length, e = tocaEnc(d).length;
+    return `<button class="wad ${d === D ? "on" : ""} ${d === hoy ? "hoy" : ""}" data-a="waDia" data-d="${d}"><small>${F.diaSemana(d).slice(0, 2)} ${d.slice(8)}</small><b>${p ? (n ? "✓ " + n : "—") : (r + e ? `${r} · ${e}` : "—")}</b></button>`; }).join("");
+  const pend = (L, t) => L.length ? L.map(c => `<div class="warow"><b>${t === "rec" ? esc(c.entrega_hora || "") + "h" : F.corta(c.entrega_fecha).slice(0, 5)}</b><span class="cli">${esc(c.cliente)}<small>${esc(c.modelo)} · ${tel(c)}</small></span><button class="wa" data-a="wa" data-t="${t}" data-id="${c.id}">${movil(c.telefono) ? "Enviar" : "Añadir móvil"}</button></div>`).join("") : `<div class="wavac">Nada que enviar</div>`;
+  const env = (L, t) => L.length ? L.map(c => `<div class="warow"><b>${new Date(c[t === "rec" ? "wa_recordatorio" : "wa_encuesta"]).toTimeString().slice(0, 5)}</b><span class="cli">${esc(c.cliente)}<small>${esc(c.modelo)}</small></span><button class="ghost" data-a="waDeshacer" data-t="${t}" data-id="${c.id}" title="Si no llegó a enviarse">Deshacer</button></div>`).join("") : `<div class="wavac">Ninguno</div>`;
+  const R = tocaRec(D), E = tocaEnc(D), pasado = D < hoy;
+  return `<div class="top"><h1>WhatsApp</h1></div>
+  <div class="wacal"><button class="ghost" data-a="waDia" data-d="${F.sumar(lun, -7)}" aria-label="Semana anterior">‹</button><div class="wads">${cal}</div><button class="ghost" data-a="waDia" data-d="${F.sumar(lun, 7)}" aria-label="Semana siguiente">›</button></div>
+  <div class="note" style="margin:4px 0 10px">${D === hoy ? "Hoy" : F.diaSemana(D) + " " + F.corta(D)} · ${pasado ? "lo que se envió ese día" : "días pasados: lo enviado · hoy y siguientes: recordatorios · encuestas"}</div>
+  ${pasado ? "" : `<div class="wagrid">
+    <div class="wabox"><h3>Recordar cita <span>${R.length}</span></h3><p>Entregas del ${F.diaSemana(F.laborableSiguiente(D)).toLowerCase()} ${F.corta(F.laborableSiguiente(D))}</p>${pend(R, "rec")}</div>
+    <div class="wabox"><h3>Encuesta <span>${E.length}</span></h3><p>Entregados hace 2 días o más</p>${pend(E, "enc")}</div></div>`}
+  <div class="wagrid">
+    <div class="wasent"><h3>Recordatorios enviados <span>${envRec(D).length}</span></h3>${env(envRec(D), "rec")}</div>
+    <div class="wasent"><h3>Encuestas enviadas <span>${envEnc(D).length}</span></h3>${env(envEnc(D), "enc")}</div></div>
+  <div class="note">Solo se marca como enviado si confirmas que lo enviaste; si te equivocas, pulsa «Deshacer». El teléfono del cliente se borra solo 7 días después de enviar la encuesta.
+  <br><button class="ghost" style="margin-top:8px" data-a="waReset">Empezar de cero</button></div>`;
 }
 function abrirWA(id, tipo) {
   const c = S.cache.wa.L.find(x => x.id === id);
@@ -1619,6 +1636,13 @@ const A = {
   recomprobar: () => recomprobarOR(),
   waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString() }); cerrar(); toast("Marcado como enviado"); render(); }); },
   waNo: () => { cerrar(); toast("Sigue pendiente de enviar"); },
+  waDia: e => { S.waDia = e.dataset.d; render(); },
+  waReset: async () => {
+    const { E } = await pendWA(), pend = E.filter(c => !c.wa_encuesta);
+    if (!confirmar(`¿Empezar de cero? Se vacían las listas de enviados${pend.length ? ` y se quitan ${pend.length} encuesta(s) pendiente(s) (${pend.map(c => c.cliente).join(", ")})` : ""}. No se borra ningún coche.`)) return;
+    await intento(async () => { const om = [...new Set([...(S.ajustes.waOmitir || []), ...pend.map(c => c.id)])], desde = new Date().toISOString();
+      await db.guardarAjuste("waOmitir", om); await db.guardarAjuste("waDesde", desde); S.ajustes.waOmitir = om; S.ajustes.waDesde = desde; toast("WhatsApp empezado de cero"); render(); });
+  },
   waDeshacer: async e => { if (!confirmar("¿Marcar como NO enviado?")) return; await intento(async () => { await db.cambiarCoche(+e.dataset.id, e.dataset.t === "rec" ? { wa_recordatorio: null } : { wa_encuesta: null }); render(); }); },
   taxiToma: async e => { await intento(() => db.cambiarCoche(+e.dataset.id, { taxi_toma: F.hoy() })); toast("Toma marcada como pedida"); render(); },
   taxiFin: async e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); await intento(() => db.cambiarCoche(+e.dataset.id, { entregado: !c.entregado })); toast(c.entregado ? "Vuelve a taxis en curso" : "Pasa a Taxis entregados"); render(); },
