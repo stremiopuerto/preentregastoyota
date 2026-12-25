@@ -256,9 +256,11 @@ export function leerOR(paginas) {
   if (/MALAVER/i.test(t)) tipo = "taxi";
   if (!comercial) comercial = detectarComercial(t.toUpperCase());
   const bola = accesorios.some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a));
-  const telefono = leerTelefono(t);
+  const telefono = leerTelefono(paginas.join("\n"));
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
-  return { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
+  const r = { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
+  r.verificacion = verificarOR(paginas, r);
+  return r;
 }
 
 function detectarComercial(u) {
@@ -326,16 +328,53 @@ export async function numerosPorPagina(buffer, progreso = () => {}) {
   return out;
 }
 
-// Teléfono del cliente: con o sin +34, con espacios, puntos o guiones. Nunca los del concesionario ni un DNI.
+// Teléfono del cliente. Primero el que va justo después de la etiqueta TELÉFONO; nunca fechas, importes, nº de OR, DNI ni el del concesionario.
 const TEL_CASA = ["955440423", "955982215"];
-export function leerTelefono(t) {
-  let txt = t; for (let i = 0; i < 3; i++) txt = txt.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0");
-  const cands = [];
-  const re = /(?:\+\s?3\s?4|\b0{0,2}34)?[\s.\-]*([6-9](?:[\s.\-]?\d){8})(?![\dA-Z])/g; let m;
-  while ((m = re.exec(txt))) { const n = m[1].replace(/\D/g, ""); if (n.length === 9 && !TEL_CASA.includes(n)) cands.push({ n, pos: m.index, prefijo: /\+|34/.test(m[0].slice(0, m[0].indexOf(m[1].charAt(0)) + 1)) }); }
-  if (!cands.length) return "";
-  const lab = [...txt.matchAll(/TEL[EÉ]FONO/gi)].map(x => x.index);
-  const cerca = c => lab.some(p => c.pos > p && c.pos - p < 220);
-  const pick = cands.find(c => c.prefijo) || cands.find(cerca) || cands.find(c => /^[67]/.test(c.n)) || cands[0];
-  return pick.n;
+function limpiaTel(t) {
+  let x = t; for (let i = 0; i < 3; i++) x = x.replace(/[Oo](?=\d)|(?<=\d)[Oo]/g, "0");
+  return x.replace(/\b(0?[1-9]|[12]\d|3[01])[./-](0?[1-9]|1[0-2])[./-](19|20)\d{2}\b/g, " ")      // fechas con año completo (24.12.2026)
+    .replace(/TDN-?\s?\d{2}\s?\d{3,6}/gi, " ")                         // nº de OR / presupuesto
+    .replace(/\d+,\d{2}\s*€?|\d+\.\d{2}\s*€/g, " ")                    // importes (0,76 € · 38.00 €)
+    .replace(/\b\d{8}[A-Z]\b|\b[A-Z]\d{7}[A-Z0-9]\b/g, " ")             // DNI / CIF
+    .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/g, " ");                          // bastidor
+}
+const RE_TEL = /(?:\+\s?3\s?4|\b0{0,2}34)?[\s.\-]*([6-9](?:[\s.\-]?\d){8})(?!\d)/;
+export function telefonosOR(t) {
+  const x = limpiaTel(t), out = [];
+  const add = (m, como) => { if (!m) return; const n = m[1].replace(/\D/g, ""); if (n.length === 9 && !TEL_CASA.includes(n)) out.push({ n, como }); };
+  for (const m of x.matchAll(/TEL[EÉ]FONO\b[^\n\d+]{0,25}\n?([^\n]{0,40})/gi)) add(m[1].match(RE_TEL), "etiqueta");      // TELÉFONO ↵ 6XX XXX XXX
+  for (const m of x.matchAll(/\+\s?3\s?4[\s.\-]*([6-9](?:[\s.\-]?\d){8})(?!\d)/g)) add(m, "prefijo");                  // +34 …
+  for (const m of x.matchAll(/^[\s|]*(?:\+?34[\s.\-]*)?([6-9](?:[\s.\-]?\d){8})[\s|]*$/gm)) add(m, "línea");           // una línea con solo el número
+  return out;
+}
+export function leerTelefono(t) { const L = telefonosOR(t); return (L.find(x => x.como === "etiqueta") || L.find(x => x.como === "prefijo") || L.find(x => x.como === "línea") || {}).n || ""; }
+
+// Comprobación cruzada de una OR: cada dato debe aparecer de forma coherente en el documento.
+// ok = confirmado · duda = leído pero sin confirmar · falta = no leído
+export function verificarOR(paginas, r) {
+  const t = paginas.join("\n"), v = {}, sinAcento = x => (x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
+  const tels = telefonosOR(t), distintos = [...new Set(tels.map(x => x.n))];
+  if (!r.telefono) v.telefono = { n: "falta", txt: "No viene teléfono en la OR" };
+  else if (distintos.length > 1) v.telefono = { n: "duda", txt: `Hay varios teléfonos en la OR (${distintos.join(", ")}): comprueba cuál es` };
+  else if (tels.filter(x => x.n === r.telefono).length >= 2 || tels.some(x => x.n === r.telefono && x.como === "etiqueta")) v.telefono = { n: "ok" };
+  else v.telefono = { n: "duda", txt: "Teléfono leído fuera de su casilla: compruébalo" };
+  const nums = [...new Set([...t.matchAll(/TDN-?\s?\d{2}\s?(\d{5})/g)].map(m => m[1]))];
+  v.or = !r.or_num ? { n: "falta", txt: "Sin nº de OR" } : nums.length > 1 ? { n: "duda", txt: `Salen varios nº de OR: ${nums.join(", ")}` } : nums.length === 1 && nums[0] === r.or_num ? { n: "ok" } : { n: "duda", txt: "Nº de OR sin confirmar" };
+  if (r.sinCliente) v.cliente = { n: "ok" };
+  else if (!r.cliente) v.cliente = { n: "falta", txt: "Sin nombre de cliente" };
+  else {   // en la OR completa el nombre sale también en «PRESUPUESTO TDN-… para Nombre» y en la firma; si no están esas páginas, no se puede cruzar
+    const c = sinAcento(r.cliente), veces = sinAcento(t).split(c).length - 1, cruzable = /TDN-?\s?\d{2}\s?\d{5}\s+para\s+/i.test(t);
+    v.cliente = !cruzable || veces >= 2 ? { n: "ok" } : { n: "duda", txt: "El nombre no coincide en todas las páginas: compruébalo" }; }
+  if (!r.bastidor) v.bastidor = { n: "falta", txt: "Sin bastidor" };
+  else if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(r.bastidor)) v.bastidor = { n: "duda", txt: "El bastidor no tiene el formato correcto" };
+  else v.bastidor = t.replace(/\s/g, "").includes(r.bastidor) ? { n: "ok" } : { n: "duda", txt: "Bastidor leído por reconocimiento de imagen: compruébalo" };
+  v.modelo = r.modelo ? { n: "ok" } : { n: "falta", txt: "Sin modelo" };
+  return v;
+}
+
+// Solo el texto de cada página (sin reconocimiento de imagen). Para volver a comprobar OR digitales ya subidas.
+export async function textoPaginas(buffer) {
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise, out = [];
+  for (let n = 1; n <= doc.numPages; n++) { const p = await doc.getPage(n); out.push(lineasDePagina((await p.getTextContent()).items).join("\n")); }
+  return out;
 }
