@@ -1,8 +1,11 @@
 // Lectura de OR y permisos de circulación en el navegador (los PDF no salen del ordenador hasta que se guardan)
 import { MODELOS, COMERCIALES, RENTING } from "./config.js";
 
-const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
-const PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+// pdf.js 6.2: lee también escaneos en blanco y negro comprimidos con JBIG2 (necesita sus decodificadores «wasm»)
+const PDFJS_VER = "6.2.108", PDFJS_CDN = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}`;
+const PDFJS = `${PDFJS_CDN}/build/pdf.min.mjs`;
+const PDFJS_WORKER = `${PDFJS_CDN}/build/pdf.worker.min.mjs`;
+const OPC = { wasmUrl: `${PDFJS_CDN}/wasm/`, iccUrl: `${PDFJS_CDN}/iccs/`, standardFontDataUrl: `${PDFJS_CDN}/standard_fonts/`, cMapUrl: `${PDFJS_CDN}/cmaps/`, cMapPacked: true };
 const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
 const PDFLIB = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
 
@@ -38,7 +41,7 @@ export function lineasDePagina(items) {
 export async function leerPDF(file, progreso = () => {}) {
   const lib = await cargarPdfjs();
   const buffer = await file.arrayBuffer();
-  const doc = await lib.getDocument({ data: buffer.slice(0) }).promise;
+  const doc = await lib.getDocument({ ...OPC, data: buffer.slice(0) }).promise;
   const paginas = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const p = await doc.getPage(n);
@@ -50,17 +53,101 @@ export async function leerPDF(file, progreso = () => {}) {
   // Sin texto (impreso como imagen): reconocer el texto de las primeras páginas
   progreso("Leyendo la imagen del documento (unos segundos)…");
   const w = await trabajadorOCR();
-  const textos = [];
+  const textos = [], tsv = [], segunda = {};
   for (let n = 1; n <= Math.min(doc.numPages, 2); n++) {
     const p = await doc.getPage(n);
     const vp = p.getViewport({ scale: 4 });                     // ~290 ppp: lo que mejor lee el OCR
     const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height;
     const ctx = c.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
     await p.render({ canvasContext: ctx, viewport: vp }).promise;
-    const r = await w.recognize(c);
-    textos.push(r.data.text);
+    const r = await w.recognize(c, {}, { text: true, tsv: true });
+    // Con la posición de cada palabra (tsv) se sacan los títulos de las operaciones sin mezclarlos con los precios
+    textos.push(r.data.text); tsv.push(r.data.tsv || "");
+    // Segunda lectura, ampliada, solo del bastidor: si las dos lecturas coinciden, el bastidor queda confirmado
+    const pb = palabrasTSV(r.data.tsv).find(x => /BAST.?D.?R/i.test(x.s));
+    if (pb && !segunda.vin) try {
+      const x0 = pb.x + pb.w, y0 = Math.max(0, pb.y - pb.h), cw = Math.min(c.width - x0, Math.round(c.width * 0.4)), ch = pb.h * 3, k = 2.5;
+      const z = document.createElement("canvas"); z.width = Math.round(cw * k); z.height = Math.round(ch * k);
+      const zc = z.getContext("2d"); zc.imageSmoothingQuality = "high"; zc.drawImage(c, x0, y0, cw, ch, 0, 0, z.width, z.height);
+      segunda.vin = (await w.recognize(z)).data.text;
+    } catch (e) { /* sin segunda lectura */ }
   }
-  return { paginas: textos, ocr: true, buffer };
+  return { paginas: textos, tsv, segunda, ocr: true, buffer };
+}
+// Títulos de las operaciones a partir de las palabras con su posición (tsv del reconocimiento de imagen).
+// Cada operación tiene su fila «M | MDO | Mano de obra»; su título es la fila de encima, en la misma columna que «Mano».
+export function palabrasTSV(tsv) {
+  const W = []; let ancho = 0;
+  (tsv || "").split("\n").forEach(l => { const f = l.split("\t"); if (f.length < 12) return;
+    const [x, y, w, h] = f.slice(6, 10).map(Number); if (f[0] === "1") ancho = w;
+    const s = (f[11] || "").trim(); if (f[0] === "5" && s) W.push({ x, y, w, h, s, cy: y + h / 2, lin: f.slice(1, 5).join("."), conf: Number(f[10]) }); });
+  W.ancho = ancho; return W;
+}
+// El reconocimiento a veces parte una palabra en dos («MALETE RO»): si juntas forman una palabra conocida, se juntan
+const PALABRAS = ["PROTECTOR", "MALETERO", "ASIENTOS", "ANTIRROBO", "TORNILLOS", "ALFOMBRILLAS", "CRISTALES", "OSCURECIDOS", "CARGADOR", "ENGANCHE", "REMOLQUE", "PREENTREGA", "RENTING", "LÁMINAS", "LAMINAS", "MOLDURA", "FALDONES", "BARRAS", "PORTAEQUIPAJES", "CÁMARA", "SENSORES", "APARCAMIENTO"];
+export function juntaPalabras(t) {
+  const w = t.split(/\s+/);
+  for (let i = 0; i < w.length - 1; i++) { const j = (w[i] + w[i + 1]).replace(/[.,]+$/, "");
+    if (PALABRAS.includes(j.toUpperCase()) && !PALABRAS.includes(w[i].toUpperCase())) { w.splice(i, 2, j + (/[.,]$/.test(w[i + 1]) ? w[i + 1].slice(-1) : "")); } }
+  return w.join(" ");
+}
+// Palabras agrupadas en filas (a la misma altura de la página), ordenadas de izquierda a derecha
+export function filasTSV(W) {
+  const filas = [];                                            // palabras agrupadas por altura
+  const buenas = W.filter(p => p.h > 8 && (p.conf > 10 || /@|\.(com|es|net)$/i.test(p.s)) && /[A-Za-zÁÉÍÓÚÑáéíóúñ0-9(]/.test(p.s)), alturas = buenas.map(p => p.h).sort((a, b) => a - b);
+  const hm = alturas[Math.floor(alturas.length / 2)] || 30;      // altura normal de una palabra en esta página
+  // Primero las líneas que da el reconocimiento (su altura es la mediana de sus palabras: una letra alta no la mueve);
+  // después se juntan las líneas que están a la misma altura (columnas distintas de la misma fila)
+  const med = a => { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; };
+  const porLinea = {}; buenas.forEach(p => (porLinea[p.lin] = porLinea[p.lin] || []).push(p));
+  Object.values(porLinea).map(ws => ({ cy: med(ws.map(p => p.cy)), ws })).sort((a, b) => a.cy - b.cy).forEach(l => {
+    const f = filas.find(r => Math.abs(r.cy - l.cy) < hm * 0.5);
+    if (f) f.p.push(...l.ws); else filas.push({ cy: l.cy, h: hm, p: l.ws.slice() }); });
+  filas.forEach(f => f.p.sort((a, b) => a.x - b.x));
+  return filas;
+}
+// Teléfonos escritos justo debajo de una etiqueta «TELÉFONO» (la casilla del formulario) o en la fila del e-mail del cliente
+export function telefonosCasilla(tsv) {
+  const W = palabrasTSV(tsv), out = [];
+  W.filter(p => p.conf > 10 && /^TEL.?F.?N.?$/i.test(p.s)).forEach(e => {
+    const deb = W.filter(p => p.cy > e.cy + e.h * 0.5 && p.cy < e.cy + e.h * 4.5 && p.x >= e.x - e.h && p.x < e.x + (W.ancho || 3000) * 0.2 && p.conf > 10 && /^[+\d]/.test(p.s)).sort((a, b) => a.x - b.x);
+    const fila = []; for (const p of deb) { const u = fila[fila.length - 1];
+      if (!u) { fila.push(p); continue; } if (Math.abs(p.cy - u.cy) > p.h * 0.6) continue; if (p.x - (u.x + u.w) > p.h * 3) break; fila.push(p); }
+    const n = fila.map(p => p.s).join("").replace(/\D/g, "").replace(/^34(?=\d{9}$)/, "");
+    if (n.length === 9) out.push(n);
+  });
+  // En la OR el e-mail, el teléfono y el DNI del cliente van en la misma fila: el número que sigue al e-mail es su teléfono
+  filasTSV(W).forEach(f => { const e = f.p.findIndex(p => /@|\.(com|es|net)$/i.test(p.s)); if (e < 0) return;
+    const fila = []; for (const p of f.p.slice(e + 1)) { if (!fila.length) { if (/^\+?\d/.test(p.s)) fila.push(p); continue; }
+      const u = fila[fila.length - 1]; if (p.x - (u.x + u.w) > p.h * 3 || !/^\d/.test(p.s)) break; fila.push(p); }
+    const n = fila.map(p => p.s).join("").replace(/\D/g, "").replace(/^34(?=\d{9}$)/, ""); if (n.length === 9) out.push(n); });
+  return out;
+}
+export function titulosColumna(tsv) {
+  const W = palabrasTSV(tsv); let ancho = W.ancho;
+  if (!W.length) return [];
+  if (!ancho) ancho = Math.max(...W.map(p => p.x + p.w));
+  const filas = filasTSV(W);
+  const out = [];
+  filas.forEach((f, i) => {
+    const k = f.p.findIndex((p, j) => /^Mano$/.test(p.s) && p.x < ancho * 0.45 && !/Imponible/i.test((f.p[j - 1] || {}).s || "") && /^de$/i.test((f.p[j + 1] || {}).s || "") && /^ob/i.test((f.p[j + 2] || {}).s || ""));
+    if (k < 0) return;
+    const x0 = f.p[k].x - ancho * 0.015, x1 = f.p[k].x + ancho * 0.29, h = f.h;
+    const enCol = r => r.p.filter(p => p.x >= x0 && p.x < x1 && !/^(UD[S5$]?\.?|PRECIO|DT[O0]-?PR[O0]M[O0]|T\.?|IMP\.?)$/i.test(p.s));
+    const tit = [];
+    for (let j = i - 1; j >= 0; j--) {
+      const r = filas[j]; if (f.cy - r.cy > h * 4.5) break;
+      if (r.p.some(p => /OPERACI/i.test(p.s) && p.x >= x0 && p.x < x1)) break;   // otra cabecera dentro de la columna: ya no es el título
+      const ws = enCol(r); if (!ws.length) { if (tit.length) break; continue; }
+      const txt = ws.map(p => p.s).join(" ");
+      if (/^Mano de ob/i.test(txt) || /Total|Imponible/i.test(txt)) break;
+      tit.unshift(txt);
+    }
+    const t = juntaPalabras(tit.join(" ")).replace(/^([^A-Za-zÁÉÍÓÚÑ(]+|[A-Za-zÁÉÍÓÚÑ]\s+)+/, "").replace(/[.,;:\s]+$/, "").replace(/\s+/g, " ").trim()
+      .replace(/^R?E{1,2}NTREGA\b/i, "PREENTREGA").replace(/\bPROTECT OR\b/i, "PROTECTOR");
+    if (t) out.push(t);
+  });
+  return out;
 }
 let _ocr = null;
 export function trabajadorOCR() {             // se crea una vez y se reutiliza (la primera vez descarga el idioma)
@@ -82,7 +169,7 @@ export async function soloPagina(buffer, indice) {
 // Pinta un PDF guardado dentro de un contenedor (solo ver, sin botón de descarga)
 export async function pintarPDF(url, cont) {
   const lib = await cargarPdfjs();
-  const doc = await lib.getDocument({ url }).promise;
+  const doc = await lib.getDocument({ ...OPC, url }).promise;
   cont.innerHTML = "";
   for (let n = 1; n <= doc.numPages; n++) {
     const p = await doc.getPage(n);
@@ -108,11 +195,11 @@ export function tipoDocumento(texto) {
 const VIN = /\b([A-HJ-NPR-Z0-9]{16,17})\b/;
 // Arregla los errores típicos del reconocimiento de imagen en un bastidor (O→0, I→1, Q→0) y quita espacios
 export function bastidorLimpio(s) {
-  const t = (s || "").toUpperCase().replace(/[\s.\-]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1");
+  const t = (s || "").toUpperCase().replace(/[\s.\-]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1").replace(/^J[17](?=[A-Z])/, "JT");
   return /^[A-HJ-NPR-Z0-9]{16,17}$/.test(t) ? t : "";
 }
 // Busca un bastidor en un texto: primero tras la palabra BASTIDOR, después cualquier código de fábrica conocido
-const FABRICAS = "JTM|JTD|JTN|JTE|JTH|JTK|JTL|JTJ|JTF|NMT|SB1|YAR|VNK|MR0|MR1|AHT|TMB|TW1|5TD|4T1|2T3";
+const FABRICAS = "JTP|JTM|JTD|JTN|JTE|JTH|JTK|JTL|JTJ|JTF|NMT|SB1|YAR|VNK|MR0|MR1|AHT|TMB|TW1|5TD|4T1|2T3";
 export function buscarBastidor(t) {
   const u = (t || "").toUpperCase();
   const tras = u.match(/BASTIDOR[^A-Z0-9]{0,6}([A-Z0-9][A-Z0-9 ]{14,22})/);
@@ -162,7 +249,9 @@ export function leerPermiso(texto) {
   return { matricula, bastidor, cliente: sinCliente ? "" : titular, sinCliente, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
 }
 
-export function leerOR(paginas) {
+export function leerOR(paginas, tsv = [], segunda = {}) {
+  // Escaneos: títulos de las operaciones sacados con la posición de cada palabra
+  const titCol = (tsv || []).flatMap(titulosColumna);
   // Página buena: la primera con "BASTIDOR"
   let idx = paginas.findIndex(p => /BASTIDOR/i.test(p));
   if (idx < 0) idx = 0;
@@ -226,7 +315,7 @@ export function leerOR(paginas) {
   // 3) Por patrones sueltos (último recurso)
   const sueltas = [];
   L.forEach(l => { const m = l.match(/^(\d{1,2})\s{1,}([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .,*()\/+\-]{3,}?)(\s{2,}|\s+UD[S5$]\.?|$)/); if (m && !/^\d+\s+(M|MDO)\b/.test(l)) sueltas.push(m[2].trim()); });
-  const ops = (bloques.length ? bloques : resumen.length ? resumen : sueltas).map(o => o.replace(/\s{2,}/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/[,;\s]+$/, "").trim()).filter(Boolean);
+  const ops = (titCol.length ? titCol : bloques.length ? bloques : resumen.length ? resumen : sueltas).map(o => o.replace(/\s{2,}/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/[,;\s]+$/, "").trim()).filter(Boolean);
   // Una operación puede traer varios accesorios: "PROTECTOR DE MALETERO/MARCACAR", "SILLA…, ALFOMBRILLAS…, CARGADOR"
   const partes = o => { const r = []; let n = 0, cur = ""; for (const ch of o) { if (ch === "(") n++; if (ch === ")") n--; if (n <= 0 && ch === ",") { r.push(cur); cur = ""; } else cur += ch; } r.push(cur); return r.flatMap(x => x.split(/(?<=[A-ZÁÉÍÓÚÑa-z]{4})\s*\/\s*(?=[A-ZÁÉÍÓÚÑa-z]{4})/)).map(x => x.trim()).filter(x => x.length > 2); };
   const nOps = ops.length;
@@ -260,6 +349,14 @@ export function leerOR(paginas) {
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
   const r = { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
   r.verificacion = verificarOR(paginas, r);
+  const V = r.verificacion;
+  // Escaneos: confirma con la posición de las palabras (teléfono dentro de su casilla) y con la segunda lectura del bastidor
+  const casilla = [...new Set((tsv || []).flatMap(telefonosCasilla).filter(n => !TEL_CASA.includes(n)))];
+  if (casilla.length === 1 && casilla[0] !== r.telefono) {        // la casilla del formulario manda, pero que lo mire
+    V.telefono = { n: "duda", txt: `Leídos dos teléfonos distintos (${r.telefono || "ninguno"} y ${casilla[0]}): he puesto el de la casilla, compruébalo` }; r.telefono = casilla[0]; }
+  else if (V.telefono && V.telefono.n === "duda" && casilla.includes(r.telefono)) V.telefono = { n: "ok" };
+  if (V.bastidor && V.bastidor.n === "duda" && /reconocimiento/.test(V.bastidor.txt || "") && segunda && segunda.vin && buscarBastidor("BASTIDOR: " + segunda.vin) === r.bastidor) V.bastidor = { n: "ok" };
+  if ((tsv || []).some(Boolean) && !titCol.length) V.operaciones = { n: "duda", txt: "No he podido leer bien las operaciones (accesorios): compruébalas" };
   return r;
 }
 
@@ -274,7 +371,7 @@ export const pdfLib = () => cargarScript(PDFLIB, "PDFLib");
 
 // Páginas en blanco de un PDF (se pinta cada página en pequeño y se mira si casi todo es blanco)
 export async function paginasEnBlanco(bytes) {
-  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: bytes.slice(0) }).promise, blancas = [];
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ ...OPC, data: bytes.slice(0) }).promise, blancas = [];
   for (let n = 1; n <= doc.numPages; n++) {
     const p = await doc.getPage(n), vp0 = p.getViewport({ scale: 1 }), vp = p.getViewport({ scale: 120 / vp0.width });
     const c = document.createElement("canvas"); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
@@ -305,14 +402,14 @@ export function leerCierre(texto) {
 
 // Primera página de un PDF pintada en un canvas (para sacar la firma y el sello de un escaneo)
 export async function pdfACanvas(buffer, escala = 3) {
-  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise, p = await doc.getPage(1), vp = p.getViewport({ scale: escala });
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ ...OPC, data: new Uint8Array(buffer).slice(0) }).promise, p = await doc.getPage(1), vp = p.getViewport({ scale: escala });
   const c = document.createElement("canvas"); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); await p.render({ canvasContext: x, viewport: vp }).promise; return c;
 }
 
 // Nº de OR de cada página (para separar un escaneo con varias OR dentro). Lee solo la cabecera de cada página.
 export async function numerosPorPagina(buffer, progreso = () => {}) {
-  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise;
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ ...OPC, data: new Uint8Array(buffer).slice(0) }).promise;
   if (doc.numPages < 2) return null;
   const num = t => ((t.replace(/[Oo]/g, "0").match(/TDN-?\s?\d{2}[^0-9\n]{0,4}(\d{4,6})/) || [])[1] || "");
   const out = []; let w = null;
@@ -374,7 +471,7 @@ export function verificarOR(paginas, r) {
 
 // Solo el texto de cada página (sin reconocimiento de imagen). Para volver a comprobar OR digitales ya subidas.
 export async function textoPaginas(buffer) {
-  const lib = await cargarPdfjs(), doc = await lib.getDocument({ data: new Uint8Array(buffer).slice(0) }).promise, out = [];
+  const lib = await cargarPdfjs(), doc = await lib.getDocument({ ...OPC, data: new Uint8Array(buffer).slice(0) }).promise, out = [];
   for (let n = 1; n <= doc.numPages; n++) { const p = await doc.getPage(n); out.push(lineasDePagina((await p.getTextContent()).items).join("\n")); }
   return out;
 }

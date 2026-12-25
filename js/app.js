@@ -787,7 +787,7 @@ async function procesarArchivos(lista) {
     if (tipo === "cierre") { hechos.push(await guardarCierre(leerCierre(txt))); continue; }
     if (tipo === "otro") tipo = /permiso|circulaci/i.test(f.name) ? "permiso" : await preguntarTipo(f.name);
     if (!tipo) { hechos.push({ ok: false, nombre: f.name, txt: "Descartado" }); continue; }
-    const datos = tipo === "or" ? leerOR(r.paginas) : leerPermiso(txt);
+    const datos = tipo === "or" ? leerOR(r.paginas, r.tsv, r.segunda) : leerPermiso(txt);
     if (!datos.bastidor) datos.bastidor = buscarBastidor(f.name.replace(/[_\-.]/g, " "));
     const res = await new Promise(ok => revisar(tipo, datos, r, ok));
     if (res) hechos.push({ nombre: f.name, ...res });
@@ -796,7 +796,7 @@ async function procesarArchivos(lista) {
   const conDatos = hechos.filter(h => h.datos), resto = hechos.filter(h => !h.datos), nRev = conDatos.filter(h => h.datos.rev.length).length;
   const celda = (h, k, v) => { const r = h.datos.rev.find(x => x.k === k); return `<td class="${r ? "rvd" : ""}" title="${r ? esc(r.txt) : "Confirmado en el documento"}">${esc(v || "—")}</td>`; };
   const tablaOR = conDatos.length ? `<p>${conDatos.length} OR leídas · <b>${conDatos.length - nRev} confirmadas</b>${nRev ? ` · <b class="koc">${nRev} para revisar</b> (en amarillo; también quedan marcadas «⚠ Revisar» en Citas pendientes)` : ""}</p>
-    <div class="day"><table class="resutab"><tr><th></th><th>OR</th><th>Cliente</th><th>Teléfono</th><th>Bastidor</th><th>Modelo</th><th>Accesorios</th></tr>${conDatos.map(h => `<tr><td>${h.datos.rev.length ? '<span class="koc" title="' + esc(h.datos.rev.map(x => x.txt).join(" · ")) + '">⚠</span>' : '<span class="okc">✓</span>'}</td>${celda(h, "or", h.datos.or)}${celda(h, "cliente", h.datos.cliente)}${celda(h, "telefono", h.datos.tel)}${celda(h, "bastidor", h.datos.bast)}${celda(h, "modelo", h.datos.modelo)}<td>${esc(h.datos.acc || "—")}</td></tr>${h.datos.rev.length ? `<tr class="rvtxt"><td></td><td colspan="6">${esc(h.datos.rev.map(x => x.txt).join(" · "))}</td></tr>` : ""}`).join("")}</table></div>` : "";
+    <div class="day"><table class="resutab"><tr><th></th><th>OR</th><th>Cliente</th><th>Teléfono</th><th>Bastidor</th><th>Modelo</th><th>Accesorios</th></tr>${conDatos.map(h => `<tr><td>${h.datos.rev.length ? '<span class="koc" title="' + esc(h.datos.rev.map(x => x.txt).join(" · ")) + '">⚠</span>' : '<span class="okc">✓</span>'}</td>${celda(h, "or", h.datos.or)}${celda(h, "cliente", h.datos.cliente)}${celda(h, "telefono", h.datos.tel)}${celda(h, "bastidor", h.datos.bast)}${celda(h, "modelo", h.datos.modelo)}${celda(h, "operaciones", h.datos.acc)}</tr>${h.datos.rev.length ? `<tr class="rvtxt"><td></td><td colspan="6">${esc(h.datos.rev.map(x => x.txt).join(" · "))}</td></tr>` : ""}`).join("")}</table></div>` : "";
   if (hechos.length) modal(`<h2>Documentos procesados</h2>${tablaOR}${resto.map(h => `<div class="resu ${h.ok === false ? "ko" : ""}"><b>${h.ok === false ? "✕" : "✓"} ${esc(h.titulo || h.nombre)}</b><span>${esc(h.txt)}</span></div>`).join("")}
     <button class="btn redf" style="width:100%;margin-top:12px" data-a="cerrar">Vale</button>`, !!tablaOR);
   else cerrar();
@@ -1611,7 +1611,7 @@ const A = {
   tomaNo: async e => { const m = { ...(S.ajustes.sinToma || {}), [+e.dataset.id]: true }; await intento(async () => { await db.guardarAjuste("sinToma", m); S.ajustes.sinToma = m; toast("Sin toma taquimétrica para este coche"); render(); }); },
   tomaSi: async e => { const m = { ...(S.ajustes.sinToma || {}) }; delete m[+e.dataset.id]; await intento(async () => { await db.guardarAjuste("sinToma", m); S.ajustes.sinToma = m; render(); }); },
   verRevisar: async e => { const id = +e.dataset.id, c = await db.coche(id), L = (S.ajustes.revisar || {})[id] || [];
-    modal(`<h2>Revisar · ${esc(c.cliente)}</h2><p>Esto no se ha podido confirmar al leer la OR ${esc(c.or_num || "")}:</p>${L.map(x => `<div class="resu"><b>⚠ ${esc({ telefono: "Teléfono", cliente: "Cliente", bastidor: "Bastidor", or: "Nº de OR", modelo: "Modelo" }[x.k] || x.k)}</b><span>${esc(x.txt)} · leído: <b>${esc({ telefono: c.telefono, cliente: c.cliente, bastidor: c.bastidor, or: c.or_num, modelo: c.modelo }[x.k] || "—")}</b></span></div>`).join("")}
+    modal(`<h2>Revisar · ${esc(c.cliente)}</h2><p>Esto no se ha podido confirmar al leer la OR ${esc(c.or_num || "")}:</p>${L.map(x => `<div class="resu"><b>⚠ ${esc({ telefono: "Teléfono", cliente: "Cliente", bastidor: "Bastidor", or: "Nº de OR", modelo: "Modelo", operaciones: "Accesorios" }[x.k] || x.k)}</b><span>${esc(x.txt)} · leído: <b>${esc({ telefono: c.telefono, cliente: c.cliente, bastidor: c.bastidor, or: c.or_num, modelo: c.modelo, operaciones: (c.accesorios || []).join(", ") }[x.k] || "—")}</b></span></div>`).join("")}
     <div class="two" style="margin-top:12px;flex-wrap:wrap">${c.doc_or ? `<button class="btn" data-a="doc" data-p="${esc(c.doc_or)}">Ver OR</button>` : ""}<button class="btn" data-a="revCorregir" data-id="${id}">Corregir</button><button class="btn wa2" data-a="revOk" data-id="${id}">Está bien</button></div>`); },
   revOk: async e => { await intento(async () => { await marcarRevisar(+e.dataset.id, []); cerrar(); toast("Revisado"); render(); }); },
   revCorregir: e => { const id = +e.dataset.id; cerrar(); S.wview === "band" ? editarDatos(id) : editarCita(id); },
