@@ -89,3 +89,33 @@ export const CERT_TALLER = {
   garantia: "Garantizando que se cumple lo previsto en el artículo 6 del Reglamento General de vehículos y, en su caso, en el artículo 9 del Real Decreto 1457/1986, de 10 de enero, por el que se regula la actividad industrial en talleres de vehículos automóviles, de equipos y sus componentes, modificado por 455/2010, de 16 de abril.",
   firma: ["**Firma y sello**", "Fdo.: **Mario Gregorio de Tejada Muñoz**", "Responsable técnico"]
 };
+
+// Nombres de pila más comunes (para saber qué parte del nombre es el nombre y cuál los apellidos)
+export const NOMBRES_PILA = new Set(["MARIA", "JOSE", "JUAN", "ANTONIO", "MANUEL", "FRANCISCO", "CARMEN", "ANA", "DOLORES", "PILAR", "ISABEL", "LUIS", "JAVIER", "CARLOS", "MIGUEL", "RAFAEL", "PEDRO", "ANGEL", "JESUS", "DAVID", "PABLO", "ROCIO", "JOSEFA", "ANTONIA", "LAURA", "ELENA", "TERESA", "LUCIA", "CRISTINA", "MERCEDES", "ROSARIO", "CONCEPCION", "FERNANDO", "SERGIO", "ALEJANDRO", "ENRIQUE", "RAMON", "VICENTE", "ALBERTO", "JORGE", "DANIEL", "ANDRES", "VICTOR", "IGNACIO", "ALVARO", "ADRIAN", "DIEGO", "RAUL", "IVAN", "RUBEN", "OSCAR", "MARTA", "SARA", "PAULA", "RAQUEL", "SONIA", "BEATRIZ", "SILVIA", "PATRICIA", "NURIA", "MONICA", "INMACULADA", "ENCARNACION", "ANGELES", "AMPARO", "REYES", "GLORIA", "SOLEDAD", "MACARENA", "ESPERANZA", "BONIFACIO"]);
+// Empresas: su nombre no se reordena
+export const EMPRESA = /\b(S\.?L\.?[UP]?|S\.?A\.?U?|S\.?C\.?|C\.?B\.?|S\.?COOP|SOCIEDAD|ABOGADOS|ASESORES|TRANSPORTES|GR[UÚ]AS|AYUNTAMIENTO|JUNTA|ESTACI[OÓ]N|SERVICIO|INGENIER|AGRO|AUTOS|GESTI|RENTING|KINTO|ARVAL|CAIXA|EXPOSICI|DEMO|HISPALJARAFE|TAXI|MALAVER)\b/i;
+const PARTICULAS = new Set(["DE", "DEL", "LA", "LAS", "LOS", "Y", "I", "SAN", "SANTA", "VAN", "VON", "DA", "DOS"]);
+const sinTilde = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+// Los documentos traen «NOMBRE APELLIDO1 APELLIDO2»; en la web se guarda y se ve «APELLIDO1 APELLIDO2 NOMBRE»
+export function apellidosPrimero(n) {
+  const t = (n || "").replace(/\s+/g, " ").trim(); if (!t || EMPRESA.test(t) || /,/.test(t)) return t.replace(/^(.+?),\s*(.+)$/, "$1 $2");
+  const w = t.split(" "); if (w.length < 2) return t;
+  const pila = x => NOMBRES_PILA.has(sinTilde(x).replace(/^M[ªA]?\.?$/, "MARIA"));
+  let g = 0; while (g < w.length - 1 && (pila(w[g]) || (g > 0 && PARTICULAS.has(sinTilde(w[g])) && pila(w[g + 1] || "")))) g++;
+  if (!g) {                                           // nombre que no está en la lista: los apellidos son los dos últimos (con sus «de», «del»…)
+    const grupos = []; let i = w.length - 1;
+    while (i >= 1 && grupos.length < 2) { let j = i; while (j - 1 >= 1 && PARTICULAS.has(sinTilde(w[j - 1]))) j--; grupos.unshift(w.slice(j, i + 1).join(" ")); i = j - 1; }
+    g = i + 1; if (g < 1) g = 1;
+  }
+  return [...w.slice(g), ...w.slice(0, g)].join(" ");
+}
+// Nombre de pila de un cliente guardado como «APELLIDO1 APELLIDO2 NOMBRE»
+export function nombrePila(n) {
+  const t = (n || "").replace(/\s+/g, " ").trim(); if (!t || EMPRESA.test(t)) return "";
+  const w = t.split(" "); if (w.length < 2) return "";
+  const pila = x => NOMBRES_PILA.has(sinTilde(x).replace(/^M[ªA]?\.?$/, "MARIA"));
+  let k = w.length; while (k > 1 && pila(w[k - 1])) k--;
+  if (k < w.length) return w.slice(k).join(" ");
+  let i = 0, grupos = 0; while (i < w.length - 1 && grupos < 2) { while (i < w.length - 1 && PARTICULAS.has(sinTilde(w[i]))) i++; i++; grupos++; }
+  return w.slice(i).join(" ");
+}

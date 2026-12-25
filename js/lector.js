@@ -1,5 +1,5 @@
 // Lectura de OR y permisos de circulación en el navegador (los PDF no salen del ordenador hasta que se guardan)
-import { MODELOS, COMERCIALES, RENTING } from "./config.js";
+import { MODELOS, COMERCIALES, RENTING, apellidosPrimero } from "./config.js";
 
 // pdf.js 6.2: lee también escaneos en blanco y negro comprimidos con JBIG2 (necesita sus decodificadores «wasm»)
 const PDFJS_VER = "6.2.108", PDFJS_CDN = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VER}`;
@@ -246,7 +246,7 @@ export function leerPermiso(texto) {
   if (motor === "electrico" && /XEKM/.test(variante)) modelo = "C-HR+";
   const rentingEmpresa = (titular.match(RENTING) || [""])[0].toUpperCase() || (rent === "S" ? "RENTING" : "");
   const sinCliente = /NIMO GORDILLO|HISPALJARAFE/i.test(titular);   // coche a nombre del concesionario (stock, demo…)
-  return { matricula, bastidor, cliente: sinCliente ? "" : titular, sinCliente, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
+  return { matricula, bastidor, cliente: sinCliente ? "" : apellidosPrimero(titular), sinCliente, modelo, motor, motorSeguro: true, renting: rentingEmpresa || null };
 }
 
 export function leerOR(paginas, tsv = [], segunda = {}) {
@@ -349,6 +349,7 @@ export function leerOR(paginas, tsv = [], segunda = {}) {
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
   const r = { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
   r.verificacion = verificarOR(paginas, r);
+  if (r.cliente) r.cliente = apellidosPrimero(r.cliente);       // se comprueba con el orden del documento y se guarda «Apellidos Nombre»
   const V = r.verificacion;
   // Escaneos: confirma con la posición de las palabras (teléfono dentro de su casilla) y con la segunda lectura del bastidor
   const casilla = [...new Set((tsv || []).flatMap(telefonosCasilla).filter(n => !TEL_CASA.includes(n)))];
@@ -397,7 +398,7 @@ export function leerCierre(texto) {
   const modelo = /BZ4X/.test(u) ? "bZ4X" : /COROLLA\s+(SD|SEDAN)/.test(u) ? "Corolla Sedan" : /COROLLA\s+(TS|TOURING)/.test(u) ? "Corolla Touring Sports" : /COROLLA\s+CROSS/.test(u) ? "Corolla Cross"
     : /C-?HR\+/.test(u) ? "C-HR+" : /C-?HR/.test(u) ? "C-HR" : /YARIS\s+CROSS/.test(u) ? "Yaris Cross" : /YARIS/.test(u) ? "Yaris" : /PROACE\s+CITY/.test(u) ? "Proace City" : /PROACE/.test(u) ? "Proace" : /RAV/.test(u) ? "RAV4" : /COROLLA/.test(u) ? "Corolla" : modeloTxt.split(" - ")[0];
   const motor = /BZ4X|KWH|ELECTRIC|BEV/.test(u) ? "electrico" : /PLUG|PHEV/.test(u) ? "enchufable" : "normal";
-  return { cliente, fecha, modelo, modeloTxt, bastidor: vin, motor };
+  return { cliente: apellidosPrimero(cliente), fecha, modelo, modeloTxt, bastidor: vin, motor };
 }
 
 // Primera página de un PDF pintada en un canvas (para sacar la firma y el sello de un escaneo)

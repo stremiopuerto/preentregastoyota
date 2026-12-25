@@ -1,5 +1,5 @@
 import * as db from "./db.js";
-import { USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
+import { NOMBRES_PILA, EMPRESA, apellidosPrimero, nombrePila, USUARIOS, pinAPass, COMERCIALES, MODELOS, SLOTS, HORAS, SEGUROS, RENTING, CHECKLIST, REPASO, TXT_RECORDATORIO, TXT_ENCUESTA, TIPOS, DUDOSOS, FESTIVOS, VEHICULOS_HOMO, BOLAS, CERT_TALLER } from "./config.js";
 import * as F from "./fechas.js";
 import { leerPDF, soloPagina, pintarPDF, tipoDocumento, leerOR, leerPermiso, leerCierre, buscarBastidor, leerTelefono, trabajadorOCR, pdfLib, paginasEnBlanco, pdfACanvas, numerosPorPagina, textoPaginas } from "./lector.js";
 
@@ -197,6 +197,7 @@ async function arrancar() {
   const r = S.perfil.rol;
   S.mode = r === "prep" ? "m" : "w"; S.wview = r === "invitado" ? "vivo" : "plan";
   if (esAdmin()) intento(limpiezaDocs);
+  if (esAdmin() && !S.ajustes.apellidos) intento(nombresAApellidos);
   db.escuchar(() => { clearTimeout(S._rt); S._rt = setTimeout(() => { if (!$("#modal").classList.contains("on")) render(); }, 700); });
   render();
 }
@@ -509,12 +510,18 @@ async function subirCampa(f) {
   }, "Excel de campa");
 }
 
+// Una sola vez: los clientes ya guardados pasan a «Apellido1 Apellido2 Nombre» (los metidos a mano se dejan como se escribieron)
+async function nombresAApellidos() {
+  const L = await db.cochesNombres(); let n = 0;
+  for (const c of L) { if (c.manual || !c.cliente) continue; const x = apellidosPrimero(c.cliente); if (x !== c.cliente) { await db.cambiarCoche(c.id, { cliente: x }); n++; } }
+  await db.guardarAjuste("apellidos", new Date().toISOString()); S.ajustes.apellidos = true;
+  if (n) { toast(`${n} clientes ordenados por apellidos`); render(); }
+}
 // ----- Citas pendientes -----
 const sinAcentos = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
 // Nombres compuestos y abreviaturas: Mª Carmen = María Carmen = Maricarmen
 const nombreNormal = s => sinAcentos(s).replace(/\bM[ªA]?\s*\.\s*|\bMª\s*/g, "MARIA ").replace(/\bMARI(?=(CARMEN|JOSE|LUZ|ANGELES|SOL|PAZ|CRUZ|NIEVES|ISABEL|TERE|TERESA|PILAR|LOLA|JESUS)\b)/g, "MARIA ").replace(/\bJOSEMA\b/g, "JOSE MARIA").replace(/\bJUANMA\b/g, "JUAN MANUEL");
 const palabras = s => nombreNormal(s).replace(/[^A-Z ]/g, " ").split(/\s+/).filter(w => w.length >= 3 && !["DEL", "LOS", "LAS", "SRA", "SR"].includes(w));
-const NOMBRES_PILA = new Set(["MARIA", "JOSE", "JUAN", "ANTONIO", "MANUEL", "FRANCISCO", "CARMEN", "ANA", "DOLORES", "PILAR", "ISABEL", "LUIS", "JAVIER", "CARLOS", "MIGUEL", "RAFAEL", "PEDRO", "ANGEL", "JESUS", "DAVID", "PABLO", "ROCIO", "JOSEFA", "ANTONIA", "LAURA", "ELENA", "TERESA", "LUCIA", "CRISTINA", "MERCEDES", "ROSARIO", "CONCEPCION", "FERNANDO", "SERGIO", "ALEJANDRO", "ENRIQUE", "RAMON", "VICENTE", "ALBERTO", "JORGE", "DANIEL", "ANDRES", "VICTOR", "IGNACIO", "ALVARO", "ADRIAN", "DIEGO", "RAUL", "IVAN", "RUBEN", "OSCAR", "MARTA", "SARA", "PAULA", "RAQUEL", "SONIA", "BEATRIZ", "SILVIA", "PATRICIA", "NURIA", "MONICA", "INMACULADA", "ENCARNACION", "ANGELES", "AMPARO", "REYES", "GLORIA", "SOLEDAD", "MACARENA", "ESPERANZA", "BONIFACIO"]);
 // Mismo cliente: 2 apellidos iguales; o 1 apellido igual cuando uno de los dos solo trae uno y los nombres de pila encajan (Carmen ⊂ María Carmen)
 function mismoCliente(a, b) {
   const A = palabras(a), B = palabras(b); if (!A.length || !B.length) return false;
@@ -1045,8 +1052,7 @@ async function guardarLav() {
 
 // ----- WhatsApp -----
 const movil = t => /^(\+?34)?[67]\d{8}$/.test((t || "").replace(/\s/g, ""));
-const EMPRESA = /\b(S\.?L\.?U?|S\.?A\.?|TRANSPORTES|GR[UÚ]AS|AYUNTAMIENTO|JUNTA|ESTACI[OÓ]N|SERVICIO|INGENIER|AGRO|AUTOS|GESTI|RENTING|KINTO|ARVAL|EXPOSICI|DEMO)\b/i;
-const nombreDe = c => { const w = (c.cliente || "").trim().split(/\s+/); return EMPRESA.test(c.cliente || "") || w.length < 2 ? "" : cap(w[0]); };
+const nombreDe = c => { const p = nombrePila(c.cliente); return p ? cap(p.split(" ")[0]) + (p.split(" ")[1] && NOMBRES_PILA.has(sinAcentos(p.split(" ")[1])) ? " " + cap(p.split(" ")[1]) : "") : ""; };
 const waTo = (tel, txt) => "https://wa.me/34" + (tel || "").replace(/\D/g, "").replace(/^34(?=\d{9}$)/, "") + "?text=" + encodeURIComponent(txt);
 async function pendWA() {
   const man = F.laborableSiguiente(F.hoy());
