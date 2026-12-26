@@ -3,8 +3,20 @@ const WD = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"
 export const iso = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 export const deISO = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 export const hoyReal = () => iso(new Date());
-export const hoy = () => FECHA_PRUEBA || hoyReal();
-export const enPrueba = () => !!FECHA_PRUEBA && FECHA_PRUEBA !== hoyReal();
+// Simulación: la web y la app trabajan con coches de prueba y creen que hoy es otro día.
+// Se entra con la dirección ?sim=AAAA-MM-DD (o desde Ajustes) y se sale con ?sim=no. Queda guardado en ese aparato.
+const SIM = (() => { try {
+  const u = new URLSearchParams(location.search), v = u.get("sim");
+  if (v !== null) { if (/^\d{4}-\d{2}-\d{2}$/.test(v)) localStorage.setItem("preentregas-sim", v); else localStorage.removeItem("preentregas-sim");
+    u.delete("sim"); history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : "") + location.hash); }
+  return localStorage.getItem("preentregas-sim");
+} catch (e) { return null; } })();
+export const enSim = () => !!SIM;
+export const fechaSim = () => SIM;
+export const entrarSim = d => { try { localStorage.setItem("preentregas-sim", d); } catch (e) {} location.reload(); };
+export const salirSim = () => { try { localStorage.removeItem("preentregas-sim"); } catch (e) {} location.reload(); };
+export const hoy = () => SIM || FECHA_PRUEBA || hoyReal();
+export const enPrueba = () => !SIM && !!FECHA_PRUEBA && FECHA_PRUEBA !== hoyReal();
 export const corta = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(2, 4) : "";
 export const diaSemana = s => WD[deISO(s).getDay()];
 export const sumar = (s, n) => { const d = deISO(s); d.setDate(d.getDate() + n); return iso(d); };

@@ -119,3 +119,9 @@ export function nombrePila(n) {
   let i = 0, grupos = 0; while (i < w.length - 1 && grupos < 2) { while (i < w.length - 1 && PARTICULAS.has(sinTilde(w[i]))) i++; i++; grupos++; }
   return w.slice(i).join(" ");
 }
+// Si un nombre viene claramente como «Nombre Apellidos» (empieza por un nombre de pila conocido y no acaba en uno), lo pasa a «Apellidos Nombre»
+export function ordenNombre(n) {
+  const t = (n || "").replace(/\s+/g, " ").trim(), w = t.split(" "); if (w.length < 2 || EMPRESA.test(t)) return t;
+  const pila = x => NOMBRES_PILA.has(sinTilde(x).replace(/^M[ªA]?\.?$/, "MARIA"));
+  return pila(w[0]) && !pila(w[w.length - 1]) ? apellidosPrimero(t) : t;
+}
