@@ -551,6 +551,7 @@ async function crearSimulacion() {
   await db.subirDoc("sim/or.pdf", await hoja("ORDEN DE REPARACION (SIMULACION)"), "application/pdf");
   await db.subirDoc("sim/permiso.pdf", await hoja("PERMISO DE CIRCULACION (SIMULACION)"), "application/pdf");
   const at = (d, h) => new Date(`${d}T${h}:00`).toISOString();
+  const chicos = Object.entries(S.gente || {}).filter(([, g]) => g.rol === "prep").map(([id]) => id), quien = i => chicos.length ? chicos[i % chicos.length] : S.uid;
   let n = 0; const vin = () => "JTDSIMU" + String(Date.now() % 1e6).padStart(6, "0") + String(++n).padStart(4, "0");
   const base = (cli, mod, com, extra) => ({ tipo: "entrega", cliente: cli, modelo: mod, motor: "normal", motor_ok: true, bastidor: vin(), comercial: com, or_num: "9" + String(Date.now() % 10000).padStart(4, "0") + n,
     telefono: "6" + String(10000000 + n * 1234567).slice(0, 8), doc_or: "sim/or.pdf", doc_permiso: "sim/permiso.pdf", matricula: (1000 + n) + " MZX", accesorios: [], ...extra });
@@ -592,7 +593,7 @@ async function crearSimulacion() {
     { ...base("TAXI MALAVER 2", "Corolla Sedan", "MALAVER", { doc_permiso: null, matricula: null, telefono: null }), tipo: "taxi", taxi_cierre: true, prep_dia: M2 }
   ];
   let hechos = 0;
-  for (const o of L) { await db.crearCoche(o); hechos++; }
+  for (const o of L) { if (o.fin_at && !o.fin_por) o.fin_por = quien(hechos); await db.crearCoche(o); hechos++; }
   return hechos;
 }
 // Mensajes claros para errores de la base de datos
