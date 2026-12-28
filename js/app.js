@@ -37,7 +37,9 @@ const isLC = c => /land/i.test(c.modelo || "");
 const cargar100 = c => c.motor === "electrico" || c.motor === "enchufable";
 const dudoso = c => DUDOSOS.includes(c.modelo) && c.motor === "normal" && !c.motor_ok && !c.doc_permiso;
 const notas = c => (c.notas || "").split(",").map(x => x.trim()).filter(Boolean);
-const placasOficina = c => !!c.renting && RENTING.test(c.renting);
+// KINTO y cualquier renting son lo mismo: las placas y el permiso llegan siempre por correo postal
+const esRenting = c => !!c.renting || c.tipo === "renting";
+const placasOficina = esRenting;
 const esExpo = c => c.tipo === "repaso";
 const faltaTel = c => !c.telefono && !!c.cliente && !/HISPALJARAFE|SIN CLIENTE|SIN ENTREGA|REPASO/i.test(c.cliente) && !["taxi", "repaso", "expo", "demo", "sustitutivo"].includes(c.tipo);
 const bast8 = c => c.bastidor ? c.bastidor.slice(-8) : (c.chasis6 || "—");   // el bastidor se muestra siempre con sus 8 últimos caracteres
@@ -354,8 +356,7 @@ const tipoTxt = t => (TIPOS.find(x => x[0] === t) || [t, t || "VN"])[1];
 const botonDoc = (p, t) => p ? `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">${t}</button>` : `<span class="vdoc no">${t}</span>`;
 // Etiquetas de colores junto al cliente: renting (KINTO, ARVAL…), DEMO, EXPO, SUST, taxi, repaso
 const COLOR_TIPO = { renting: "t-rent", demo: "t-demo", expo: "t-expo", sustitutivo: "t-sust", taxi: "t-taxi", repaso: "t-rep" };
-const etiquetasTipo = c => [c.renting ? `<span class="badge t-rent">${esc(c.renting)}</span>` : "",
-  c.tipo && c.tipo !== "entrega" && !(c.tipo === "renting" && c.renting) ? `<span class="badge ${COLOR_TIPO[c.tipo] || ""}">${{ demo: "DEMO", expo: "EXPO", sustitutivo: "SUST", renting: "RENTING", taxi: "TAXI", repaso: "REPASO" }[c.tipo] || esc(c.tipo)}</span>` : ""].filter(Boolean).map(x => " " + x).join("");
+const etiquetasTipo = c => esRenting(c) ? ` <span class="badge t-rent">${c.renting && !/KINTO/i.test(c.renting) ? esc(c.renting) + "/RENTING" : "KINTO/RENTING"}</span>` : c.tipo && c.tipo !== "entrega" ? ` <span class="badge ${COLOR_TIPO[c.tipo] || ""}">${{ demo: "DEMO", expo: "EXPO", sustitutivo: "SUST", taxi: "TAXI", repaso: "REPASO" }[c.tipo] || esc(c.tipo)}</span>` : "";
 const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><span class="subirb">⬆ Subir OR y permisos</span> <span class="dropt">o arrástralos aquí</span><input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`;
 
 // ----- Planning -----
@@ -392,7 +393,7 @@ async function webPlan() {
   const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
   const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
    <td data-l="Seguro">${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
-   <td data-l="Observ.">${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), c.renting ? `<span class="badge" style="background:var(--bluebg);color:var(--blue)">${esc(c.renting)}</span>` : ""].join(" ")}</td><td data-l="Preparación">${prepCell(c)}</td><td class="docsc" data-l="Documentos">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td class="pencell">${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
+   <td data-l="Observ.">${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), esRenting(c) ? etiquetasTipo(c).trim() : ""].join(" ")}</td><td data-l="Preparación">${prepCell(c)}</td><td class="docsc" data-l="Documentos">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td class="pencell">${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
   const fe = estadoDia(S.pday);
   const turno = t => { const pm = t === "TARDE", dentro = h => pm ? (h || "") > "14" : (h || "") <= "14"; const rs = L.filter(c => dentro(c.entrega_hora));
     const cab = `<tr class="turno ${pm ? "pm" : "am"}"><td colspan="11">${pm ? "TARDE · 16:30 – 18:15h" : "MAÑANA · 09:00 – 12:30h"}</td></tr>`;
@@ -471,7 +472,7 @@ async function editarCita(id) {
   <div class="two"><div style="flex:1"><label>Teléfono (para WhatsApp)</label><input id="et" value="${esc(c.telefono || "")}"></div><div style="flex:1"><label>Matrícula</label><input id="emat" value="${esc(c.matricula || "")}"></div></div>
   <div class="two"><div style="flex:1.4"><label>Bastidor</label><input id="eb" value="${esc(c.bastidor || "")}"></div><div style="flex:1"><label>Nº OR</label><input id="eor" value="${esc(c.or_num || "")}"></div></div>
   <label>Accesorios (separados por ;)</label><input id="eac" value="${esc((c.accesorios || []).join("; "))}">
-  ${c.renting ? `<label class="chkl"><input type="checkbox" id="epost" ${c.paquete_postal ? "checked" : ""}> Paquete postal recibido (permiso y placas)</label>` : ""}
+  ${esRenting(c) ? `<label class="chkl"><input type="checkbox" id="epost" ${c.paquete_postal ? "checked" : ""}> Paquete postal recibido (permiso y placas)</label>` : ""}
   <label>Observaciones · las ven los chicos arriba en rojo</label><input id="notas" value="${esc(c.notas || "")}">
   <button class="linkb" data-a="verCambios" data-id="${c.id}">Ver cambios de este coche</button>
   <div class="note" id="ep" style="margin-bottom:10px"></div>
@@ -668,7 +669,7 @@ async function webBandeja() {
     return `<th class="hf ${fil[k] || (ord && ord.k === k) ? "on" : ""}"><span>${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""} <i class="flecha">▾</i></span>${fil[k] ? `<small>${esc(fil[k] || "(vacío)")}</small>` : ""}
     <select class="hsel" data-k="${k}" title="Ordenar o filtrar ${d.t}"><option value="" selected disabled hidden></option><optgroup label="Ordenar"><option value="__az">A → Z</option><option value="__za">Z → A</option>${ord && ord.k === k ? '<option value="__sinorden">Orden normal</option>' : ""}</optgroup><optgroup label="Mostrar">${fil[k] ? '<option value="__todos">Todos (quitar filtro)</option>' : ""}${vals.map(v => `<option value="${esc(v)}">${esc(v || "(vacío)")}</option>`).join("")}</optgroup></select></th>`; }).join("")}<th></th></tr>
   ${L.map((c, i) => `<tr class="${i % 2 ? "z" : ""} cita"><td class="nro" data-l="Nº">${i + 1}</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${etiquetasTipo(c)}</td><td data-l="Comercial">${esc(COMERCIALES[c.comercial] || c.comercial || "—")}</td>
-  <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="xroja" title="Falta" aria-label="Falta">✕</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (c.renting ? '<span class="badge b-pend">Por correo postal</span>' : '<span class="xroja" title="Falta" aria-label="Falta">✕</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc(accesoriosDe(c).map(x => x.a).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}${(c.accesorios || []).some(esTramite) ? ' <span class="badge b-curso" title="Trámite, no accesorio">Toma taquimétrica</span>' : ""}</td>
+  <td data-l="OR">${c.doc_or ? doc(c.doc_or, "OR") : '<span class="xroja" title="Falta" aria-label="Falta">✕</span>'}</td><td data-l="Permiso">${c.doc_permiso ? doc(c.doc_permiso, "permiso") : c.matricula ? `<span class="okc">✓</span> ${esc(c.matricula)}` : (esRenting(c) ? '<span class="badge b-pend">Correo postal</span>' : '<span class="xroja" title="Falta" aria-label="Falta">✕</span>')}</td><td style="white-space:normal" data-l="Accesorios">${esc(accesoriosDe(c).map(x => x.a).join(", ") || "—")}${c.marcacar ? " · Marcacar" : ""}${(c.accesorios || []).some(esTramite) ? ' <span class="badge b-curso" title="Trámite, no accesorio">Toma taquimétrica</span>' : ""}</td>
   <td data-l="Lavado">${lavado(c)}</td><td><div class="acts2">${lapiz("editarDatos", c.id)}${sinEnt(c) ? '<span class="badge b-pur" title="No se cita: se prepara y desaparece al terminarlo">Sin cita</span>' : `<button class="addb" data-a="citar" data-id="${c.id}">Citar</button>`}${botonX("borrarCoche", `data-id="${c.id}"`, "Borrar coche")}</div></td></tr>`).join("") || '<tr><td colspan="13">Ningún coche con esos filtros</td></tr>'}</table></div>` : `<div class="empty"><b>Nada pendiente de cita</b>Todo lo recibido ya está citado</div>`}`;
 }
 function editarDatos(id) {
@@ -1097,7 +1098,7 @@ async function webVivo() {
   L.forEach(c => {
     PD.filter(p => p.coche_id === c.id).forEach(p => al.push(`<div class="item" style="${p.tipo === "def" ? "background:var(--badbg);border-color:#f5c2c8" : "background:var(--yel);border-color:var(--yelline)"}">${p.tipo === "def" ? "Desperfecto" : "Falta"}: <b>${esc(p.texto)}</b><div class="line">${esc(c.modelo)} · ${esc(c.cliente)} · ${esc(P(p.creado_por).nombre)} · ${F.horaDe(p.creado_at)}</div></div>`));
     if (c.fin_at) al.push(`<div class="item ok"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> terminado<div class="line">${esc(P(c.fin_por).nombre)} · ${F.horaDe(c.fin_at)}</div></div>`);
-    if (!c.matricula && !(c.renting && !c.paquete_postal) && c.tipo !== "expo" && c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
+    if (!c.matricula && !(esRenting(c) && !c.paquete_postal) && c.tipo !== "expo" && c.tipo !== "taxi" && !esExpo(c) && !sinEnt(c)) al.push(`<div class="item" style="background:var(--orgbg);border-color:#f6c39e"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b> · falta el permiso</div>`);
   });
   return `<div class="top"><h1>${liveDot(true)}En vivo · ${F.corta(F.hoy())}</h1><span class="note" style="margin:0">${F.lavaderoAbierto() ? "Lavadero trabajando (07–15h)" : "Lavadero cerrado"}</span></div>
   <div class="note">Han empezado: ${J.length ? J.map(j => `<b>${esc(P(j.user_id).nombre)}</b> ${F.horaDe(j.inicio)}`).join(" · ") : "nadie todavía"}</div>

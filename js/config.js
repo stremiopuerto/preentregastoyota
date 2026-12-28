@@ -21,7 +21,7 @@ export const FECHA_PRUEBA = null;
 // Miguel puede marcar más desde el planning (completo, solo mañana o solo tarde).
 export const FESTIVOS = ["2026-12-07"];
 
-export const TIPOS = [["entrega", "VN"], ["renting", "Renting"], ["taxi", "Taxi"], ["expo", "Expo"], ["demo", "Demo"], ["sustitutivo", "Sustitutivo"]];
+export const TIPOS = [["entrega", "VN"], ["renting", "KINTO/RENTING"], ["taxi", "Taxi"], ["expo", "Expo"], ["demo", "Demo"], ["sustitutivo", "Sustitutivo"]];
 export const DUDOSOS = ["C-HR", "RAV4"];   // modelos que pueden ser enchufables o eléctricos sin que la OR lo diga
 
 export const COMERCIALES = {
