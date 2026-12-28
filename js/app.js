@@ -309,17 +309,17 @@ async function renderHistApp() {
 
 // ---------------- WEB ----------------
 const MENU = () => S.perfil.rol === "admin"
-  ? { arriba: [["plan", "Planning Entregas"], ["lav", "Planning Lavadero"], ["band", "Citas pendientes"], ["conf", "Conflictos", "nconf"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
+  ? { arriba: [["plan", "Planning Entregas"], ["lav", "Planning Lavadero"], ["band", "Citas pendientes"], ["vivo", "En vivo"], ["wa", "WhatsApp", "nwa"], ["taxi", "Taxis", "ntaxi"], ["homo", "Homologaciones", "nhomo"], ["pend", "Pendientes"], ["hist", "Historial"]], abajo: [] }
   : S.perfil.rol === "seguros" ? { arriba: [["plan", "Planning Entregas"]], abajo: [] } : { arriba: [["vivo", "En vivo"], ["plan", "Planning Entregas"]], abajo: [] };
 const liveDot = () => F.lavaderoAbierto() ? '<i class="live" title="El lavadero está trabajando"></i>' : '<i class="live off" title="Lavadero cerrado (trabaja L–V de 07 a 15h)"></i>';
-const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}${k === "conf" && S.nConf ? ` <span class="confn">! ${S.nConf}</span>` : ""}</button>`;
+const navBtn = ([k, t, cls]) => `<button class="${cls || ""} ${S.wview === k || (k === "band" && S.wview === "conf") ? "on" : ""}" data-a="wv" data-k="${k}">${k === "vivo" ? liveDot() : ""}${t}${k === "conf" && S.nConf ? ` <span class="confn">! ${S.nConf}</span>` : ""}</button>`;
 const bannerSim = () => F.enSim() ? `<div class="simbar">SIMULACIÓN · hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())} · coches de prueba <button data-a="salirSim">Salir</button></div>` : "";
 const bannerPrueba = () => F.enSim() ? bannerSim() : F.enPrueba() ? `<div class="prueba">MODO PRUEBA · la app cree que hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}</div>` : "";
 async function renderWeb() {
   const M = MENU(), movil = innerWidth < 760;
   if (movil && esAdmin()) M.arriba = [...M.arriba, ["aj", "Ajustes"]];
   const todos = [...M.arriba, ...M.abajo];
-  if (!todos.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj")) S.wview = M.arriba[0][0];
+  if (!todos.find(x => x[0] === S.wview) && !(esAdmin() && S.wview === "aj") && !(S.wview === "conf" && todos.find(x => x[0] === "band"))) S.wview = M.arriba[0][0];
   // 1) el menú aparece al instante; 2) el contenido cuando llegan los datos
   if (!$("#root > .web")) $("#root").innerHTML = `<div class="web"><div class="side"></div><div class="main"></div></div>`;
   $(".side").innerHTML = `<h2>Team Preentregas <small>v${window.VERSION || "?"}</small></h2>
@@ -332,7 +332,6 @@ async function renderWeb() {
   let html; try { html = await vistas[vista](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
   if (turno !== S._turno) return;                  // llegó otra pantalla mientras tanto
   $(".main").innerHTML = bannerPrueba() + html;
-  if (esAdmin() && !["band", "conf"].includes(vista) && (!S._confAt || Date.now() - S._confAt > 60000)) { S._confAt = Date.now(); datosConf().then(d => { S.nConf = d.n; pintarConfMenu(); }).catch(() => {}); }
 }
 const segClase = v => !v ? "ar" : /^ACTIVAR$/.test(v) ? "ar" : /ACTIVADO/.test(v) ? "act" : /^NO$/.test(v) ? "no" : "otro";
 const ICO_LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
@@ -598,16 +597,16 @@ function pintarConfMenu() { const b = $('.side [data-k="conf"]'); if (b) b.inner
 async function webConf() {
   const d = await datosConf(); S.nConf = d.n; pintarConfMenu();
   const caja = (tit, L) => L.length ? `<div class="confsec"><h3>${tit} <span>${L.length}</span></h3>${L.join("")}</div>` : "";
-  const fila = (txt, botones) => `<div class="confrow"><div>${txt}</div><div class="acts2">${botones}</div></div>`;
-  const verOR = c => c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver OR</button>` : "";
-  return `<div class="top"><h1>Conflictos</h1></div>
+  const fila = (txt, botones) => `<div class="confrow"><div class="conft">${txt}</div><div class="acts2">${botones}</div></div>`;
+  const coche = (c, que) => `<div class="confc"><b>${esc(c.cliente)}</b><span>${esc(c.modelo)} · bastidor ${esc(bast8(c))}${c.or_num ? " · OR " + esc(c.or_num) : ""}${c.matricula ? " · " + esc(c.matricula) : ""}</span>${que ? `<small>${que}</small>` : ""}</div>`;
+  const docs = c => `${c.doc_or ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_or)}">Ver OR</button>` : ""}${c.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(c.doc_permiso)}">Ver permiso</button>` : ""}`;
+  return `<div class="top"><h1>Conflictos</h1><button class="ghost" data-a="wv" data-k="band">← Citas pendientes</button></div>
   ${d.n ? `<div class="note">Lo que no se pudo decidir solo al subir los documentos. Resuélvelo cuando lo sepas: al resolverlo desaparece de aquí.</div>` : `<div class="confok">✓ No hay nada pendiente de resolver</div>`}
-  ${caja("¿Es el mismo coche?", d.dups.map(([a, b]) => fila(`<b>${esc(a.cliente)}</b> · ${esc(a.modelo)} · ${esc(bast8(a))} <i>(OR ${esc(a.or_num || "")})</i><br>y <b>${esc(b.cliente)}</b> · ${esc(b.modelo)} · ${esc(bast8(b))} <i>(permiso ${esc(b.matricula || "")})</i>`,
-    `${verOR(a)}${b.doc_permiso ? `<button class="vdoc ok" data-a="doc" data-p="${esc(b.doc_permiso)}">Ver permiso</button>` : ""}<button class="addb okb2" data-a="unir" data-id="${a.id}" data-b="${b.id}">Sí, unir</button><button class="ghost" data-a="noUnir" data-id="${a.id}" data-b="${b.id}">No, son distintos</button>`)))}
-  ${caja("Datos de la OR por comprobar", d.rev.map(c => fila(`<b>${esc(c.cliente)}</b> · ${esc(c.modelo)} · ${esc(bast8(c))}<br><small>${(S.ajustes.revisar[c.id] || []).map(x => esc(x.txt)).join(" · ")}</small>`,
-    `${verOR(c)}<button class="ghost" data-a="editarDatos" data-id="${c.id}">Corregir</button><button class="addb okb2" data-a="revOk" data-id="${c.id}">Está bien</button>`)))}
-  ${caja("¿Se homologa la bola?", d.bolas.map(c => fila(`<b>${esc(c.cliente)}</b> · ${esc(c.modelo)}`, `${verOR(c)}<button class="addb okb2" data-a="bola" data-id="${c.id}" data-v="1">Sí</button><button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button>`)))}
-  ${caja("Sin teléfono", d.sinTel.map(c => fila(`<b>${esc(c.cliente)}</b> · ${esc(c.modelo)}`, `<button class="addb okb2" data-a="telOR" data-id="${c.id}">Buscar en la OR o añadirlo</button>`)))}`;
+  ${caja("¿Es el mismo coche?", d.dups.map(([a, b]) => `<div class="confpar">${fila(coche(a), docs(a))}${fila(coche(b), docs(b))}<div class="confq"><span>¿Son el mismo coche?</span><button class="addb okb2" data-a="unir" data-id="${a.id}" data-b="${b.id}">Sí, unir</button><button class="ghost" data-a="noUnir" data-id="${a.id}" data-b="${b.id}">No, son distintos</button></div></div>`))}
+  ${caja("Datos de la OR por comprobar", d.rev.map(c => fila(coche(c, (S.ajustes.revisar[c.id] || []).map(x => "⚠ " + esc(x.txt)).join("<br>")),
+    `${docs(c)}<button class="ghost" data-a="editarDatos" data-id="${c.id}">Corregir</button><button class="addb okb2" data-a="revOk" data-id="${c.id}">Está bien</button>`)))}
+  ${caja("¿Se homologa la bola?", d.bolas.map(c => fila(coche(c, esc((c.accesorios || []).filter(x => /BOLA|ENGANCHE|REMOLQUE/i.test(x)).join(", "))), `${docs(c)}<button class="addb okb2" data-a="bola" data-id="${c.id}" data-v="1">Sí</button><button class="ghost" data-a="bola" data-id="${c.id}" data-v="0">No</button>`)))}
+  ${caja("Sin teléfono", d.sinTel.map(c => fila(coche(c), `<button class="addb okb2" data-a="telOR" data-id="${c.id}">Buscar en la OR o añadirlo</button>`)))}`;
 }
 // ----- Citas pendientes -----
 const sinAcentos = s => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
@@ -661,8 +660,9 @@ async function webBandeja() {
   S.cache.band = { L };
   const cf = await datosConf(); S.nConf = cf.n; pintarConfMenu();
   const doc = (p, t) => `<button class="vdoc ok" data-a="doc" data-p="${esc(p)}">Ver ${t}</button>`;
-  return `<div class="top"><h1>Citas pendientes</h1><button class="confb ${cf.n ? "hay" : ""}" data-a="wv" data-k="conf">${cf.n ? `⚠ Conflictos <b>${cf.n}</b>` : "Conflictos"}</button><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
+  return `<div class="top"><h1>Citas pendientes</h1><label class="ghost campab">Subir Excel de campa<input type="file" id="fcampa" accept=".xlsx,.xls,.csv" style="display:none"></label></div>${zonaDocs()}
   ${k ? `<div class="note">Campa actualizada el ${F.fechaHoraDe(k.at)} · ${k.vins.length} coches en la lista</div>` : `<div class="note">Sube el Excel de vehículos en campa para saber qué coches están físicamente aquí.</div>`}
+  <button class="confb ${cf.n ? "hay" : ""}" data-a="wv" data-k="conf">${cf.n ? `⚠ Conflictos <b>${cf.n}</b> · pendientes de resolver` : "✓ Conflictos · nada pendiente"}</button>
   ${Object.values(fil).some(Boolean) ? `<div class="note">Mostrando ${L.length} de ${L1.length} · <button class="linkb" style="display:inline;padding:0" data-a="bandLimpiar">Quitar filtros</button></div>` : ""}
   ${L1.length ? `<div class="day"><table class="tfil"><tr><th class="nro">Nº</th>${Object.entries(COLS_BAND).map(([k, d]) => { const vals = [...new Set(L1.map(c => COLS_BAND[k].val(c)))].sort((x, y) => (x || "~").localeCompare(y || "~", "es", { numeric: true }));
     return `<th class="hf ${fil[k] || (ord && ord.k === k) ? "on" : ""}"><span>${d.t}${ord && ord.k === k ? (ord.d > 0 ? " ▲" : " ▼") : ""} <i class="flecha">▾</i></span>${fil[k] ? `<small>${esc(fil[k] || "(vacío)")}</small>` : ""}
@@ -1510,7 +1510,7 @@ async function webHomo() {
       <button class="addb okb" data-a="homoCompletar" data-id="${c.id}" ${listo ? "" : "disabled"}>Solicitud completada</button>
 `}
     </div></div>`; };
-  return `<div class="top"><h1>${hist ? "Historial de homologaciones" : "Homologaciones"}</h1><button class="ghost" data-a="homoHist">${hist ? "← Volver a pendientes" : `Historial de homologaciones (${nHist})`}</button></div>
+  return `<div class="top"><h1>${hist ? "Historial de homologaciones" : "Homologaciones"}</h1>${hist ? "" : `<button class="addb" data-a="homoAnadir">+ Añadir coche</button>`}<button class="ghost" data-a="homoHist">${hist ? "← Volver a pendientes" : `Historial de homologaciones (${nHist})`}</button></div>
   ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`}
   ${L.length ? L.map(tarjeta).join("") : hist ? `<div class="empty"><b>Todavía no hay homologaciones completadas</b></div>` : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando la OR diga «requiere homologación» o contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
 }
@@ -1740,6 +1740,11 @@ const A = {
   waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString() }); cerrar(); toast("Marcado como enviado"); render(); }); },
   waNo: () => { cerrar(); toast("Sigue pendiente de enviar"); },
   waDia: e => { S.waDia = e.dataset.d; render(); },
+  homoAnadir: () => { modal(`<h2>Añadir a Homologaciones</h2><p class="note">Busca el coche por cliente, bastidor, matrícula u OR.</p><input id="hq" placeholder="Escribe al menos 3 letras o números" autocomplete="off"><div id="hres" style="margin-top:10px"></div><button class="btn grey" style="width:100%;margin-top:10px" data-a="cerrar">Cerrar</button>`);
+    let t; $("#hq").focus(); $("#hq").oninput = () => { clearTimeout(t); const q = $("#hq").value.trim(); if (q.length < 3) { $("#hres").innerHTML = ""; return; }
+      t = setTimeout(async () => { const L = await db.buscar(q);
+        $("#hres").innerHTML = L.length ? L.map(c => `<div class="confrow"><div class="conft"><div class="confc"><b>${esc(c.cliente)}</b><span>${esc(c.modelo)} · ${esc(bast8(c))}${c.entrega_fecha ? " · entrega " + F.corta(c.entrega_fecha) : ""}</span></div></div>${c.bola_homologar ? `<span class="badge b-ok">Ya está</span>` : `<button class="addb okb2" data-a="homoSi" data-id="${c.id}">Añadir</button>`}</div>`).join("") : `<p class="note">No encuentro ningún coche con «${esc(q)}».</p>`; }, 300); }; },
+  homoSi: async e => { await intento(async () => { await db.cambiarCoche(+e.dataset.id, { bola_homologar: true }); cerrar(); toast("Añadido a Homologaciones"); render(); }); },
   entrarSim: () => { const d = $("#simd").value; if (!d) return toast("Elige el día"); F.entrarSim(d); },
   salirSim: () => { if (confirmar("¿Salir de la simulación? Vuelves a tu trabajo real (los coches de prueba se quedan guardados aparte).")) F.salirSim(); },
   crearSim: async () => { if (!confirmar("¿Crear los coches de prueba? Se borran los de prueba que hubiera. Tu trabajo real no se toca.")) return;

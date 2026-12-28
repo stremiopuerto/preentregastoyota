@@ -701,3 +701,11 @@ table.resutab tr.rvtxt td{font-size:11.5px;color:#8a5a00;padding-top:0;border-to
 .simbar{background:#6a2fb5;color:#fff;font-weight:700;text-align:center;padding:8px 12px;font-size:14px;position:sticky;top:0;z-index:50}
 .simbar button{background:#fff;color:#6a2fb5;border:0;border-radius:999px;padding:3px 12px;font-weight:700;margin-left:8px;cursor:pointer}
 .simurl{word-break:break-all;user-select:all}
+
+/* v58 conflictos */
+.confb{display:flex;align-items:center;gap:6px;width:100%;margin:10px 0;justify-content:center;padding:10px 14px;font-size:15px}
+.confsec h3{color:#b00e1e;font-size:17px;padding-bottom:8px;border-bottom:2px solid #fde2e5}
+.confc{display:flex;flex-direction:column;gap:2px}.confc b{font-size:15px;color:#111827}.confc span{color:#6b7280;font-size:13px}.confc small{color:#8a5a00;font-size:13px;margin-top:2px}
+.confpar{border:1px solid #eef0f3;border-radius:12px;padding:4px 12px;margin:10px 0;background:#fafbfc}
+.confpar .confrow:first-child{border-top:0}.confq{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:10px 0;border-top:1px dashed #e3e6ea;flex-wrap:wrap}
+.confq span{font-weight:700;color:#b00e1e;margin-right:auto}
