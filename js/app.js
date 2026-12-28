@@ -582,6 +582,8 @@ async function crearSimulacion() {
   for (const o of L) { await db.crearCoche(o); hechos++; }
   return hechos;
 }
+// Mensajes claros para errores de la base de datos
+const errorBD = e => /coches_or_num_key/.test(e && e.message || "") ? "Esa OR ya está en la web real. Para subirla también en la simulación, ejecuta en Supabase el archivo 10_or_simulacion.sql" : null;
 // ----- Conflictos: lo que quedó por resolver al subir documentos -----
 async function datosConf() {
   const [L0, prox] = await Promise.all([db.cochesPorCitar(), db.cochesEntrega(F.hoy(), F.sumar(F.hoy(), 60))]);
@@ -1047,7 +1049,7 @@ async function revisar(tipo, d, r, fin) {
   // ¿Todo claro? Se guarda sin preguntar
   const primera = dudasDe(sel);
   if (!primera.av.length) {
-    try { fin(await guardar(valores(sel), sel?.coche, true)); } catch (e) { console.error(e); fin({ ok: false, txt: "No se pudo guardar: " + e.message }); }
+    try { fin(await guardar(valores(sel), sel?.coche, true)); } catch (e) { console.error(e); fin({ ok: false, txt: errorBD(e) || "No se pudo guardar: " + e.message }); }
     return;
   }
   const pinta = () => {
@@ -1071,7 +1073,7 @@ async function revisar(tipo, d, r, fin) {
       const nv = { cliente: $("#rc").value.trim().toUpperCase(), modelo: $("#rm").value.trim(), bastidor: $("#rb").value.replace(/\s/g, "").toUpperCase(), x: $("#rx").value.replace(/\s/g, "").toUpperCase(), motor: motorElegido, renting: $("#rr").value.trim().toUpperCase(),
         motor_ok: true };   // lo has visto en la ventana de revisión: ya no se vuelve a preguntar
       if (tipo === "or") Object.assign(nv, { comercial: $("#rv").value, tipo: $("#rt").value, accesorios: $("#ra").value.split(";").map(x => x.trim()).filter(Boolean), telefono: $("#rtel").value.replace(/\s/g, "") });
-      try { fin(await guardar(nv, sel?.coche)); } catch (e) { console.error(e); toast("No se pudo guardar: " + e.message); }
+      try { fin(await guardar(nv, sel?.coche)); } catch (e) { console.error(e); toast(errorBD(e) || "No se pudo guardar: " + e.message); }
     };
   };
   pinta();
