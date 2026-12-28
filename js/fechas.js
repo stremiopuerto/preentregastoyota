@@ -16,6 +16,8 @@ export const fechaSim = () => SIM;
 export const entrarSim = d => { try { localStorage.setItem("preentregas-sim", d); } catch (e) {} location.reload(); };
 export const salirSim = () => { try { localStorage.removeItem("preentregas-sim"); } catch (e) {} location.reload(); };
 export const hoy = () => SIM || FECHA_PRUEBA || hoyReal();
+// Momento actual; en simulación, el día simulado con la hora de verdad (así lo enviado sale en ese día)
+export const ahoraISO = () => SIM ? new Date(`${SIM}T${new Date().toTimeString().slice(0, 8)}`).toISOString() : new Date().toISOString();
 export const enPrueba = () => !SIM && !!FECHA_PRUEBA && FECHA_PRUEBA !== hoyReal();
 export const corta = s => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(2, 4) : "";
 export const diaSemana = s => WD[deISO(s).getDay()];

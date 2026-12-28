@@ -120,6 +120,7 @@ async function render() {
   if (S.cur) return renderFicha();
   $("#tabs").style.display = "flex";
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view));
+  avisosPend();
   if (S.view === "prep") return renderPrep();
   if (S.view === "pend") return renderPendApp();
   if (S.view === "hist") return renderHistApp();
@@ -298,10 +299,21 @@ function pendHTML({ PD, N, C }) {
     ${notasP.length ? `<div class="log">${notasP.map(n => `<div>${esc(n.texto)}<br><small>${esc(P(n.por).nombre)}${verHoras() ? " · " + F.fechaHoraDe(n.at) : ""}</small></div>`).join("")}</div>` : ""}
     ${p.cerrado ? `<div class="line" style="margin-top:6px">${esc(P(p.cerrado_por).nombre)}${verHoras() ? " · " + F.fechaHoraDe(p.cerrado_at) : ""}${esAdmin() ? ` <button class="mini" data-a="reabrirP" data-id="${p.id}">Reabrir</button>` : ""}</div>` : puedeMarcar() ? `<div class="acts">${acc ? `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Montado">Montado</button><button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Entregado en mano">Entregado en mano</button>` : `<button class="mini dark" data-a="cerrarP" data-id="${p.id}" data-k="Reparado">Reparado</button>`}<button class="mini" data-a="notaP" data-id="${p.id}">Añadir nota</button></div>` : ""}</div>`; };
   const A = PD.filter(p => !p.cerrado && p.tipo === "acc"), D = PD.filter(p => !p.cerrado && p.tipo === "def"), H = PD.filter(p => p.cerrado).slice(0, 30);
+  const porCoche = Object.values(A.reduce((o, p) => ((o[p.coche_id] = o[p.coche_id] || []).push(p), o), {}));
+  const ficha = ps => { const c = C[ps[0].coche_id] || { modelo: "Coche", cliente: "(ya no visible)" }, uno = ps.length === 1;
+    return `<div class="item accgrupo"><div class="ptit">${uno ? "Falta 1 accesorio" : `Faltan ${ps.length} accesorios`}</div><div class="line"><b>${esc(c.modelo)} · ${esc(c.cliente)}</b></div><div class="line">${c.entrega_fecha ? "Entrega " + cuando(c) : ""}${c.comercial ? " · " + esc(COMERCIALES[c.comercial] || c.comercial) : ""}</div>
+    ${ps.map(p => { const nt = N.filter(n => n.pendiente_id === p.id); return `<div class="accrow"><label><input type="checkbox" class="accsel" value="${p.id}" ${uno ? "checked" : ""}> <span>${esc(p.texto)}</span></label>${p.foto ? `<button class="mini" data-a="foto" data-p="${esc(p.foto)}">Foto</button>` : ""}<button class="mini" data-a="notaP" data-id="${p.id}">Nota</button>${nt.length ? `<div class="log">${nt.map(n => `<div>${esc(n.texto)}<br><small>${esc(P(n.por).nombre)}${verHoras() ? " · " + F.fechaHoraDe(n.at) : ""}</small></div>`).join("")}</div>` : ""}</div>`; }).join("")}
+    ${puedeMarcar() ? `<div class="acts">${uno ? "" : `<span class="accq">Marca cuál y pulsa:</span>`}<button class="mini dark" data-a="cerrarSel" data-k="Montado">Montado</button><button class="mini dark" data-a="cerrarSel" data-k="Entregado en mano">Entregado en mano</button></div>` : ""}</div>`; };
   return `<div class="howto">Cuando un accesorio falta o hay un desperfecto, el coche se termina y se entrega igual. Aquí queda apuntado hasta que se resuelva. Si hay un cambio (viene otro día, se lo has pasado a otro coche…), escríbelo con <b>Añadir nota</b>.</div>
-  <div class="sec">Accesorios que faltan · ${A.length}</div>${A.map(it).join("") || '<div class="note">Nada pendiente</div>'}
+  <div class="sec">Accesorios que faltan · ${A.length}</div>${porCoche.map(ficha).join("") || '<div class="note">Nada pendiente</div>'}
   <div class="sec">Desperfectos · ${D.length}</div>${D.map(it).join("") || '<div class="note">Nada pendiente</div>'}
   <div class="sec">Resueltos</div>${H.map(it).join("")}`;
+}
+// Aviso con número cuando hay algo pendiente (accesorios que faltan o desperfectos): menú de la web y pestaña de la app
+async function avisosPend() {
+  try { const n = (await db.pendientes()).filter(p => !p.cerrado).length; S.nPend = n;
+    const pinta = (b, t) => { if (b) b.innerHTML = t + (n ? ` <span class="confn">${n}</span>` : ""); };
+    pinta($('.side [data-k="pend"]'), "Pendientes"); pinta($('#tabs button[data-v="pend"]'), "Pendientes"); } catch (e) {}
 }
 async function renderPendApp() { const d = await datosPend(); $("#root").innerHTML = `<div class="app">${hdr("Pendientes")}<div class="wrap">${pendHTML(d)}</div></div>`; }
 async function renderHistApp() {
@@ -334,6 +346,7 @@ async function renderWeb() {
   let html; try { html = await vistas[vista](); } catch (e) { console.error(e); html = `<div class="note">No se pudo cargar: ${esc(e.message)}</div>`; }
   if (turno !== S._turno) return;                  // llegó otra pantalla mientras tanto
   $(".main").innerHTML = bannerPrueba() + html;
+  avisosPend();
 }
 const segClase = v => !v ? "ar" : /^ACTIVAR$/.test(v) ? "ar" : /ACTIVADO/.test(v) ? "act" : /^NO$/.test(v) ? "no" : "otro";
 const ICO_LAPIZ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
@@ -390,7 +403,7 @@ async function webPlan() {
   const PDa = PD.filter(p => !p.cerrado);
   S.cache.plan = { L };
   const sg = id => (SG.find(x => x.coche_id === id) || {}).valor || "ACTIVAR";
-  const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
+  const prepCell = c => { if (!c.prep_dia) return ""; if (c.prep_dia > F.hoy() && !progreso(c, T).d) return `<span class="badge b-pend">Se prepara el ${F.corta(c.prep_dia)}</span>`; const [e, cls] = estado(c, T, PDa); return `<span class="badge ${cls}">${e}${e === "En curso" ? " · " + progreso(c, T).p + "%" : ""}</span>${faltan(c, T).length ? ' <span class="badge b-yel">Accesorio pdte.</span>' : ""}`; };
   const fila = (c, cls) => `<tr class="${cls} cita"><td class="h">${esc(c.entrega_hora || "")}h</td><td data-l="Modelo">${esc(c.modelo)} ${motorBadge(c)}</td><td data-l="Bastidor"><b>${esc(bast8(c))}</b> ${campaBadge(c)}</td><td data-l="Matrícula">${c.matricula ? `<b>${esc(c.matricula)}</b>` : '<span class="koc">—</span>'}</td><td class="cli" data-l="Cliente"><b>${esc(c.cliente)}</b>${c.manual && !c.or_num ? ' <span class="badge b-pend">Manual · sin OR</span>' : ""}</td><td data-l="Vendedor">${esc(c.comercial || "—")}</td>
    <td data-l="Seguro">${seg ? `<select class="segsel ${segClase(sg(c.id))}" data-a="seg" data-id="${c.id}">${[...new Set([...SEGUROS, sg(c.id)])].map(x => `<option ${x === sg(c.id) ? "selected" : ""}>${esc(x)}</option>`).join("")}<option value="__otro">Escribir otra cosa…</option></select>` : `<span class="sg ${segClase(sg(c.id))}">${esc(sg(c.id))}</span>`}</td>
    <td data-l="Observ.">${[...notas(c).map(n => `<span class="badge" style="background:#fff;color:var(--bad);border:1px solid #f5c2c8">${esc(n)}</span>`), esRenting(c) ? etiquetasTipo(c).trim() : ""].join(" ")}</td><td data-l="Preparación">${prepCell(c)}</td><td class="docsc" data-l="Documentos">${botonDoc(c.doc_or, "OR")}${botonDoc(c.doc_permiso, "Permiso")}</td><td class="pencell">${edit ? lapiz("editar", c.id, "Cambiar día, hora o datos") : ""}</td></tr>`;
@@ -421,7 +434,7 @@ async function webPlan() {
   const cuerpo = fe === "finde" ? `<div class="empty"><b>Fin de semana</b>Sin entregas</div>`
     : fe === "completo" ? `<div class="festbig">FESTIVO<small>${esc(F.nombreFestivo(S.pday))}</small></div>${L.length ? `<div class="note">Ojo: hay ${L.length} cita${L.length > 1 ? "s" : ""} puesta${L.length > 1 ? "s" : ""} este día.</div>` + tabla : ""}` : tabla;
   return head + `<div class="dnav"><button class="ghost" ${S.pday === F.hoy() ? "disabled" : ""} data-a="irdia" data-d="${F.hoy()}">Hoy</button><button class="arr" data-a="dmove" data-n="-1">‹</button><b>${F.diaSemana(S.pday)} ${F.corta(S.pday)}</b><button class="arr" data-a="dmove" data-n="1">›</button><input type="date" id="dpick" value="${S.pday}">${festSel(S.pday)}
-  ${wa && wa.n ? `<button class="wapill" data-a="wv" data-k="wa">${wa.n} WhatsApp por enviar hoy</button>` : ""}</div>
+  ${wa && wa.n ? `<button class="wapill" data-a="wv" data-k="wa">${wa.n} WhatsApp por enviar hoy</button>` : wa && wa.envHoy ? `<button class="wapill ok" data-a="wv" data-k="wa">✓ WhatsApp de hoy enviados (${wa.envHoy})</button>` : ""}</div>
   ${seg ? `<div class="note">Edu: la columna <b>Seguro</b> es tuya. Elige del desplegable o escribe lo que necesites.</div>` : ""}
   ${expoHTML}${seHTML}<div class="day ${fe === "completo" ? "festday" : ""}">${cuerpo}</div>`;
 }
@@ -1148,12 +1161,13 @@ const waTo = (tel, txt) => "https://wa.me/34" + (tel || "").replace(/\D/g, "").r
 async function pendWA() {
   const man = F.laborableSiguiente(F.hoy());
   const R = (await db.cochesEntrega(man, man)).filter(c => !c.wa_recordatorio);
-  const E0 = await db.cochesEntrega(F.sumar(F.hoy(), -16), F.sumar(F.hoy(), -2)), hace7 = Date.now() - 7 * 864e5;
+  const E0 = await db.cochesEntrega(F.sumar(F.hoy(), -16), F.sumar(F.hoy(), -2)), hace7 = Date.parse(F.ahoraISO()) - 7 * 864e5, hoyD = F.hoy();
   // El teléfono se borra 7 días después de enviar la encuesta (así se puede deshacer si no llegó a enviarse)
   for (const c of E0.filter(c => c.wa_encuesta && c.telefono && Date.parse(c.wa_encuesta) < hace7)) { try { await db.cambiarCoche(c.id, { telefono: null }); c.telefono = null; } catch (e) {} }
   const om = new Set(S.ajustes.waOmitir || []);
   const E = E0.filter(c => c.telefono && !om.has(c.id) && (!c.wa_encuesta || Date.parse(c.wa_encuesta) >= hace7) && (c.wa_encuesta || c.entrega_fecha >= F.sumar(F.hoy(), -9)));
-  return { man, R, E, n: R.length + E.length };
+  const Rtodos = await db.cochesEntrega(man, man), envHoy = [...Rtodos.filter(c => c.wa_recordatorio), ...E.filter(c => c.wa_encuesta)].filter(c => diaLocal(c.wa_recordatorio || c.wa_encuesta) === hoyD).length;
+  return { man, R, E, n: R.length + E.filter(c => !c.wa_encuesta).length, envHoy };
 }
 function textoRec(c) {
   const a = S.ajustes, guia = (a.guias || {})[c.modelo] || "";
@@ -1180,7 +1194,7 @@ async function webWA() {
   const cal = dias.map(d => { const p = d < hoy, n = p ? envRec(d).length + envEnc(d).length : 0, r = tocaRec(d).length, e = tocaEnc(d).length;
     return `<button class="wad ${d === D ? "on" : ""} ${d === hoy ? "hoy" : ""}" data-a="waDia" data-d="${d}"><small>${F.diaSemana(d).slice(0, 2)} ${d.slice(8)}</small><b>${p ? (n ? "✓ " + n : "—") : (r + e ? `${r} · ${e}` : "—")}</b></button>`; }).join("");
   const pend = (L, t) => L.length ? L.map(c => `<div class="warow"><b>${t === "rec" ? esc(c.entrega_hora || "") + "h" : F.corta(c.entrega_fecha).slice(0, 5)}</b><span class="cli">${esc(c.cliente)}<small>${esc(c.modelo)} · ${tel(c)}</small></span><button class="wa" data-a="wa" data-t="${t}" data-id="${c.id}">${movil(c.telefono) ? "Enviar" : "Añadir móvil"}</button></div>`).join("") : `<div class="wavac">Nada que enviar</div>`;
-  const env = (L, t) => L.length ? L.map(c => `<div class="warow"><b>${new Date(c[t === "rec" ? "wa_recordatorio" : "wa_encuesta"]).toTimeString().slice(0, 5)}</b><span class="cli">${esc(c.cliente)}<small>${esc(c.modelo)}</small></span><button class="ghost" data-a="waDeshacer" data-t="${t}" data-id="${c.id}" title="Si no llegó a enviarse">Deshacer</button></div>`).join("") : `<div class="wavac">Ninguno</div>`;
+  const env = (L, t) => L.length ? L.map(c => `<div class="warow"><b class="wacuando">${(x => F.corta(diaLocal(x)).slice(0, 5) + "<br>" + new Date(x).toTimeString().slice(0, 5))(c[t === "rec" ? "wa_recordatorio" : "wa_encuesta"])}</b><span class="cli">${esc(c.cliente)}<small>${esc(c.modelo)}</small></span><button class="ghost" data-a="waDeshacer" data-t="${t}" data-id="${c.id}" title="Si no llegó a enviarse">Deshacer</button></div>`).join("") : `<div class="wavac">Ninguno</div>`;
   const R = tocaRec(D), E = tocaEnc(D), pasado = D < hoy;
   return `<div class="top"><h1>WhatsApp</h1></div>
   <div class="wacal"><button class="ghost" data-a="waDia" data-d="${F.sumar(lun, -7)}" aria-label="Semana anterior">‹</button><div class="wads">${cal}</div><button class="ghost" data-a="waDia" data-d="${F.sumar(lun, 7)}" aria-label="Semana siguiente">›</button></div>
@@ -1624,6 +1638,9 @@ const A = {
   terminar: async () => { await intento(() => db.terminar(S.cur)); toast("¡Coche terminado!"); renderFicha(); },
   desperfecto: pedirDesperfecto, guardarDesperfecto,
   doc: e => verDoc(e.dataset.p), foto: e => verDoc(e.dataset.p, true),
+  cerrarSel: async e => { const ids = [...e.closest(".item").querySelectorAll(".accsel:checked")].map(x => +x.value);
+    if (!ids.length) return toast("Marca qué accesorio se ha resuelto");
+    await intento(async () => { for (const id of ids) await db.cerrarPendiente(id, e.dataset.k, S.uid); }); toast(e.dataset.k + (ids.length > 1 ? ` (${ids.length})` : "")); render(); avisosPend(); },
   cerrarP: async e => { await intento(() => db.cerrarPendiente(+e.dataset.id, e.dataset.k, S.uid)); toast(e.dataset.k); render(); },
   notaP: e => { modal(`<h2>Añadir nota</h2><textarea id="nt" placeholder="Ej.: viene el 10/12 a las 10h a montarlo · se lo he pasado al coche de…"></textarea>${btns("Guardar", "guardarNota")}`); S._pid = +e.dataset.id; },
   guardarNota: async () => { const t = $("#nt").value.trim(); if (t) await intento(() => db.notaPendiente(S._pid, t)); cerrar(); render(); },
@@ -1740,7 +1757,7 @@ const A = {
   revOk: async e => { await intento(async () => { await marcarRevisar(+e.dataset.id, []); cerrar(); toast("Revisado"); render(); }); },
   revCorregir: e => { const id = +e.dataset.id; cerrar(); S.wview === "band" ? editarDatos(id) : editarCita(id); },
   recomprobar: () => recomprobarOR(),
-  waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: new Date().toISOString() } : { wa_encuesta: new Date().toISOString() }); cerrar(); toast("Marcado como enviado"); render(); }); },
+  waSi: async e => { const id = +e.dataset.id, t = e.dataset.t; await intento(async () => { await db.cambiarCoche(id, t === "rec" ? { wa_recordatorio: F.ahoraISO() } : { wa_encuesta: F.ahoraISO() }); cerrar(); toast("Marcado como enviado"); render(); }); },
   waNo: () => { cerrar(); toast("Sigue pendiente de enviar"); },
   waDia: e => { S.waDia = e.dataset.d; render(); },
   homoAnadir: () => { modal(`<h2>Añadir a Homologaciones</h2><p class="note">Busca el coche por cliente, bastidor, matrícula u OR.</p><input id="hq" placeholder="Escribe al menos 3 letras o números" autocomplete="off"><div id="hres" style="margin-top:10px"></div><button class="btn grey" style="width:100%;margin-top:10px" data-a="cerrar">Cerrar</button>`);
