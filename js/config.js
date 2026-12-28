@@ -4,7 +4,7 @@ export const SUPA_KEY = "sb_publishable_5efg6z6JZIIGl86ULjB_Tg_DN8QFFjx";
 
 // Personas que aparecen en la pantalla de bienvenida
 export const USUARIOS = [
-  { email: "manuel@preentregas.app",   nombre: "Manuel",            ini: "M",  pin: true,  d: "App" },
+  { email: "manuel@preentregas.app",   nombre: "Manuel Luque",       ini: "ML", pin: true,  d: "App" },
   { email: "afranco@preentregas.app",  nombre: "Antonio Franco",    ini: "AF", pin: true,  d: "App" },
   { email: "david@preentregas.app",    nombre: "David Rete",        ini: "DR", pin: true,  d: "App" },
   { email: "agarrido@preentregas.app", nombre: "Antonio Garrido",   ini: "AG", pin: true,  d: "App" },

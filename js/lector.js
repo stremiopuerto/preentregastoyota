@@ -64,7 +64,15 @@ export async function leerPDF(file, progreso = () => {}) {
     // Con la posición de cada palabra (tsv) se sacan los títulos de las operaciones sin mezclarlos con los precios
     textos.push(r.data.text); tsv.push(r.data.tsv || "");
     // Segunda lectura, ampliada, solo del bastidor: si las dos lecturas coinciden, el bastidor queda confirmado
-    const pb = palabrasTSV(r.data.tsv).find(x => /BAST.?D.?R/i.test(x.s));
+    const PW = palabrasTSV(r.data.tsv), pb = PW.find(x => /BAST.?D.?R/i.test(x.s));
+    // Sin la palabra «BASTIDOR» (capturas de Toshiko): se busca la palabra que parece un bastidor y se lee ampliada
+    const pv = !pb && PW.find(x => /^[A-Z0-9_.]{15,19}$/.test(x.s) && /\d/.test(x.s) && /[A-Z]{2}/.test(x.s));
+    if (pv && !segunda.vin) try {
+      const pad = pv.h, x0 = Math.max(0, pv.x - pad), y0 = Math.max(0, pv.y - pad / 2), cw = Math.min(c.width - x0, pv.w + pad * 2), ch = pv.h * 2, k = 3;
+      const z = document.createElement("canvas"); z.width = Math.round(cw * k); z.height = Math.round(ch * k);
+      const zc = z.getContext("2d"); zc.imageSmoothingQuality = "high"; zc.drawImage(c, x0, y0, cw, ch, 0, 0, z.width, z.height);
+      segunda.vin = (await w.recognize(z)).data.text; segunda.sola = true;
+    } catch (e) { /* sin segunda lectura */ }
     if (pb && !segunda.vin) try {
       const x0 = pb.x + pb.w, y0 = Math.max(0, pb.y - pb.h), cw = Math.min(c.width - x0, Math.round(c.width * 0.4)), ch = pb.h * 3, k = 2.5;
       const z = document.createElement("canvas"); z.width = Math.round(cw * k); z.height = Math.round(ch * k);
@@ -195,18 +203,24 @@ export function tipoDocumento(texto) {
 const VIN = /\b([A-HJ-NPR-Z0-9]{16,17})\b/;
 // Arregla los errores típicos del reconocimiento de imagen en un bastidor (O→0, I→1, Q→0) y quita espacios
 export function bastidorLimpio(s) {
-  const t = (s || "").toUpperCase().replace(/[\s.\-]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1").replace(/^J[17](?=[A-Z])/, "JT");
+  const t = (s || "").toUpperCase().replace(/[\s.\-]/g, "").replace(/[OQ]/g, "0").replace(/I/g, "1").replace(/^J[17](?=[A-Z])/, "JT").replace(/^5B1/, "SB1");
   return /^[A-HJ-NPR-Z0-9]{16,17}$/.test(t) ? t : "";
 }
 // Busca un bastidor en un texto: primero tras la palabra BASTIDOR, después cualquier código de fábrica conocido
 const FABRICAS = "JTP|JTM|JTD|JTN|JTE|JTH|JTK|JTL|JTJ|JTF|NMT|SB1|YAR|VNK|MR0|MR1|AHT|TMB|TW1|5TD|4T1|2T3";
+// Bastidor metido dentro de un texto con basura alrededor («J5SB1ZB3…»): se busca el código de fábrica y los 14 caracteres que siguen
+export function vinDentro(t) {
+  const u = (t || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0");
+  const m = u.match(new RegExp("(?:" + FABRICAS + ")[A-Z0-9]{14}")) || u.replace(/5B1/g, "SB1").match(new RegExp("(?:" + FABRICAS + ")[A-Z0-9]{14}"));
+  return m ? bastidorLimpio(m[0]) : "";
+}
 export function buscarBastidor(t) {
   const u = (t || "").toUpperCase();
   const tras = u.match(/BASTIDOR[^A-Z0-9]{0,6}([A-Z0-9][A-Z0-9 ]{14,22})/);
   if (tras) { const crudo = tras[1].split(/\s{2,}|\n/)[0].replace(/\s/g, ""); for (let n = 17; n >= 16; n--) { const b = bastidorLimpio(crudo.slice(0, n)); if (b) return b; } }
   const m = u.match(new RegExp("\\b((?:" + FABRICAS + ")[A-Z0-9]{13,14})\\b"));
   if (m) return bastidorLimpio(m[1]);
-  const v = u.match(VIN); if (v) return v[1];
+  const v = u.match(VIN); if (v) return bastidorLimpio(v[1]) || v[1];
   const corto = u.match(/BASTIDOR[^A-Z0-9]{0,6}([A-HJ-NPR-Z0-9]{14,16})\b/); return corto ? corto[1] : "";
 }
 const limpiar = s => (s || "").replace(/\s{2,}.*/, "").trim();
@@ -258,6 +272,10 @@ export function leerOR(paginas, tsv = [], segunda = {}) {
   // Escaneos: quita las rayas «|» del reconocimiento al principio de línea y normaliza «MARCA = MODELO»
   const t = paginas[idx].replace(/^[\s|¦!¡]+(?=\S)/gm, "").replace(/MARCA\s*[=—–]\s*MODELO/gi, "MARCA - MODELO").replace(/NOMBRE\s*[=—–]\s*APELLIDOS/gi, "NOMBRE - APELLIDOS");
   const or_num = (t.match(/TDN-?\s?\d{2}\s+(\d{4,6})/) || [])[1] || "";
+  // Captura de pantalla de Toshiko (la OR en la web de Toyota): cliente tras «Ref:», operaciones numeradas «1 PREENTREGA…», «2 PROTECTOR…»
+  const tosh = /\bRef:/i.test(t) && (/TOSHIKO|A[ÑN]ADIR OPERACI|Operaci[oó]n\s+2|Orden de reparaci[oó]n/i.test(t)) && /Mano de obra/i.test(t);
+  const refTosh = tosh ? ((t.match(/Ref:\s*([^|+\n]+?)\s*(?:\+\s?34|\||\n)/i) || [])[1] || "").replace(/[\s.,;:|-]+$/, "").trim() : "";
+  const opsTosh = tosh ? t.split("\n").map(l => (l.match(/^\s*\d{1,2}\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 ,.\/()+ªº-]{3,})$/) || [])[1]).filter(x => x && !/\b(DS|IW|EW|ALMAC[EÉ]N|MDO)\b/.test(x)).map(x => x.replace(/(\s+[A-Z]{1,2})+$/, "").trim()) : [];
   const bastidor = buscarBastidor(t) || buscarBastidor(paginas.join("\n"));
   // Cliente: "contacto de referencia" (OR de taller) o el primer cliente. La línea buena es "Nombre - Dirección, CP - Pueblo"
   let cliente = "";
@@ -268,6 +286,7 @@ export function leerOR(paginas, tsv = [], segunda = {}) {
   const lineaCli = zona.find(l => /\s[-–]\s.*\d{5}/.test(l) && !malaLinea(l)) || zona.find(l => l.trim().length > 3 && !malaLinea(l)) || "";
   cliente = lineaCli.trim().replace(/^(Sr[a]?\.?|D\.|Dña\.?|FA)\s+/i, "").split(/\s+[-–]\s+|\.-\s*/)[0].replace(/[\s.,;:|-]+$/, "").trim();
   if (!cliente) { const m = t.match(/^([A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,4}?)\s+Toyota\b/m); if (m) cliente = m[1]; }   // hoja resumen
+  if (tosh && refTosh) cliente = refTosh.toUpperCase();
   const sinCliente = /HISPALJARAFE|NIMO GORDILLO/i.test(cliente);
   if (sinCliente) cliente = "";
   // Modelo y versión
@@ -315,7 +334,7 @@ export function leerOR(paginas, tsv = [], segunda = {}) {
   // 3) Por patrones sueltos (último recurso)
   const sueltas = [];
   L.forEach(l => { const m = l.match(/^(\d{1,2})\s{1,}([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9 .,*()\/+\-]{3,}?)(\s{2,}|\s+UD[S5$]\.?|$)/); if (m && !/^\d+\s+(M|MDO)\b/.test(l)) sueltas.push(m[2].trim()); });
-  const ops = (titCol.length ? titCol : bloques.length ? bloques : resumen.length ? resumen : sueltas).map(o => o.replace(/\s{2,}/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/[,;\s]+$/, "").trim()).filter(Boolean);
+  const ops = (opsTosh.length ? opsTosh : titCol.length ? titCol : bloques.length ? bloques : resumen.length ? resumen : sueltas).map(o => o.replace(/\s{2,}/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").replace(/[,;\s]+$/, "").trim()).filter(Boolean);
   // Una operación puede traer varios accesorios: "PROTECTOR DE MALETERO/MARCACAR", "SILLA…, ALFOMBRILLAS…, CARGADOR"
   const partes = o => { const r = []; let n = 0, cur = ""; for (const ch of o) { if (ch === "(") n++; if (ch === ")") n--; if (n <= 0 && ch === ",") { r.push(cur); cur = ""; } else cur += ch; } r.push(cur); return r.flatMap(x => x.split(/(?<=[A-ZÁÉÍÓÚÑa-z]{4})\s*\/\s*(?=[A-ZÁÉÍÓÚÑa-z]{4})/)).map(x => x.trim()).filter(x => x.length > 2); };
   const nOps = ops.length;
@@ -347,16 +366,26 @@ export function leerOR(paginas, tsv = [], segunda = {}) {
   const bola = accesorios.some(a => /BOLA|ENGANCHE|REMOLQUE/i.test(a));
   const telefono = leerTelefono(paginas.join("\n"));
   const renting = (t.match(RENTING) || [""])[0].toUpperCase() || null;
-  const r = { pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
+  const r = { toshiko: tosh, pagina: idx, nOps, nCabeceras, sinCliente, or_num, bastidor, cliente, modelo, motor, motorSeguro, modeloTxt: modeloTxt.replace(/\s+/g, " ").trim().slice(0, 120), comercial, tipo, accesorios, marcacar, bola, telefono, renting };
   r.verificacion = verificarOR(paginas, r);
   if (r.cliente) r.cliente = apellidosPrimero(r.cliente);       // se comprueba con el orden del documento y se guarda «Apellidos Nombre»
   const V = r.verificacion;
+  // Toshiko: el teléfono va justo detrás del nombre del cliente («Ref: Nombre +34 …»): si coincide, está confirmado
+  if (tosh && V.telefono && V.telefono.n === "duda") { const m = t.match(/Ref:[^|\n]*?\+\s?34\s*([\d\s]{9,14})/i); if (m && m[1].replace(/\D/g, "").slice(0, 9) === r.telefono) V.telefono = { n: "ok" }; }
   // Escaneos: confirma con la posición de las palabras (teléfono dentro de su casilla) y con la segunda lectura del bastidor
   const casilla = [...new Set((tsv || []).flatMap(telefonosCasilla).filter(n => !TEL_CASA.includes(n)))];
   if (casilla.length === 1 && casilla[0] !== r.telefono) {        // la casilla del formulario manda, pero que lo mire
     V.telefono = { n: "duda", txt: `Leídos dos teléfonos distintos (${r.telefono || "ninguno"} y ${casilla[0]}): he puesto el de la casilla, compruébalo` }; r.telefono = casilla[0]; }
   else if (V.telefono && V.telefono.n === "duda" && casilla.includes(r.telefono)) V.telefono = { n: "ok" };
   if (V.bastidor && V.bastidor.n === "duda" && /reconocimiento/.test(V.bastidor.txt || "") && segunda && segunda.vin && buscarBastidor("BASTIDOR: " + segunda.vin) === r.bastidor) V.bastidor = { n: "ok" };
+  if (tosh) {                                    // capturas: el bastidor solo cuenta como confirmado si las dos lecturas coinciden
+    if (r.bastidor) r.bastidor = bastidorLimpio(r.bastidor) || r.bastidor;
+    const v2 = segunda && segunda.vin ? (vinDentro(segunda.vin) || buscarBastidor("BASTIDOR: " + segunda.vin.replace(/\s+/g, ""))) : "";
+    if (v2 && v2 === r.bastidor) V.bastidor = { n: "ok" };
+    else if (v2 && !r.bastidor) { r.bastidor = v2; V.bastidor = { n: "duda", txt: "Bastidor leído solo en la lectura ampliada: compruébalo" }; }
+    else if (v2) V.bastidor = { n: "duda", txt: `Dos lecturas distintas del bastidor (${r.bastidor} y ${v2}): compruébalo` };
+    else V.bastidor = { n: r.bastidor ? "duda" : "falta", txt: r.bastidor ? "Bastidor leído de una captura: compruébalo" : "No he podido leer el bastidor" };
+  }
   if ((tsv || []).some(Boolean) && !titCol.length) V.operaciones = { n: "duda", txt: "No he podido leer bien las operaciones (accesorios): compruébalas" };
   return r;
 }

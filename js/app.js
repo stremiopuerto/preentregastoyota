@@ -370,7 +370,7 @@ const botonDoc = (p, t) => p ? `<button class="vdoc ok" data-a="doc" data-p="${e
 // Etiquetas de colores junto al cliente: renting (KINTO, ARVAL…), DEMO, EXPO, SUST, taxi, repaso
 const COLOR_TIPO = { renting: "t-rent", demo: "t-demo", expo: "t-expo", sustitutivo: "t-sust", taxi: "t-taxi", repaso: "t-rep" };
 const etiquetasTipo = c => esRenting(c) ? ` <span class="badge t-rent">${c.renting && !/KINTO/i.test(c.renting) ? esc(c.renting) + "/RENTING" : "KINTO/RENTING"}</span>` : c.tipo && c.tipo !== "entrega" ? ` <span class="badge ${COLOR_TIPO[c.tipo] || ""}">${{ demo: "DEMO", expo: "EXPO", sustitutivo: "SUST", taxi: "TAXI", repaso: "REPASO" }[c.tipo] || esc(c.tipo)}</span>` : "";
-const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><span class="subirb">⬆ Subir OR y permisos</span> <span class="dropt">o arrástralos aquí</span><input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`;
+const zonaDocs = (peq) => `<label class="drop ${peq ? "peq" : ""}" id="drop"><span class="subirb">⬆ Subir OR y permisos</span> <span class="dropt">o arrástralos aquí</span><input type="file" id="fdrop" accept="application/pdf,.zip,application/zip,image/*" multiple style="display:none"></label>`;
 
 // ----- Planning -----
 const estadoDia = d => F.finde(d) ? "finde" : F.festivo(d);   // null | finde | completo | mañana | tarde
@@ -384,7 +384,7 @@ async function webPlan() {
   const head = `<div class="top"><h1>Planning de entregas</h1><div class="wk"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>${edit ? `<button class="ghost bloqb" data-a="bloquear">Bloquear horas</button><button class="ghost sinb" data-a="sinEntrega">+ Preparar DEMO/EXPO/SUST</button><button class="addb" data-a="manual">+ Cita manual</button>` : ""}</div></div>${edit ? zonaDocs(true) : ""}`;
   const movil = innerWidth < 760;
   const headM = `<div class="mhead"><div class="seg2"><button class="${S.pview === "dia" ? "on" : ""}" data-a="pv" data-v="dia">Día</button><button class="${S.pview === "sem" ? "on" : ""}" data-a="pv" data-v="sem">Semana</button></div>
-    ${edit ? `<div class="macc"><label class="mbtn subirm" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label><button class="mbtn" data-a="sinEntrega">DEMO/EXPO/SUST</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
+    ${edit ? `<div class="macc"><label class="mbtn subirm" title="Subir OR y permisos">Subir docs<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip,image/*" multiple style="display:none"></label><button class="mbtn" data-a="sinEntrega">DEMO/EXPO/SUST</button><button class="mbtn" data-a="bloquear">Bloquear</button><button class="mbtn rojo" data-a="manual">+ Cita</button></div>` : ""}</div>`;
   const dnavM = (txt, n) => `<div class="mdnav"><button class="arr" data-a="dmove" data-n="-${n}">‹</button><label class="mdia">${txt}<input type="date" id="dpick" value="${S.pday}"></label><button class="arr" data-a="dmove" data-n="${n}">›</button>${S.pday !== F.hoy() ? `<button class="mhoy" data-a="irdia" data-d="${F.hoy()}">Hoy</button>` : ""}</div>`;
   if (S.pview === "sem" && movil) {
     const W = F.semanaDe(S.pday), L = await db.cochesEntrega(W[0], W[4]);
@@ -567,8 +567,8 @@ async function crearSimulacion() {
     base("RUBIO MARÍN CARLOS", "Corolla Touring Sports", "JAIME", { prep_dia: A1, entrega_fecha: H, entrega_hora: "09:00", fin_at: at(A1, "11:00"), wa_recordatorio: at(A1, "18:30") }),
     base("ORTEGA PRIETO SARA", "Yaris", "MARMOL", { prep_dia: A1, entrega_fecha: H, entrega_hora: "10:30", fin_at: at(A1, "12:30"), wa_recordatorio: at(A1, "18:31"), accesorios: ["ALFOMBRILLAS"] }),
     base("DELGADO CANO RAÚL", "C-HR+", "CARLOS", { prep_dia: A1, entrega_fecha: H, entrega_hora: "12:00", fin_at: at(A1, "13:40"), wa_recordatorio: at(A1, "18:32"), renting: "KINTO", tipo: "renting" }),
-    base("MÉNDEZ PASCUAL ISABEL", "Corolla Cross", "PABLO", { prep_dia: H, entrega_fecha: H, entrega_hora: "16:30", wa_recordatorio: at(A1, "18:33"), accesorios: ["PROTECTOR DE ASIENTOS", "TORNILLOS ANTIRROBO"] }),
-    base("SANTOS IGLESIAS MARIO", "Yaris Cross", "ESPERANZA", { prep_dia: H, entrega_fecha: H, entrega_hora: "18:00", wa_recordatorio: at(A1, "18:34"), notas: "Cliente con prisa: dejar el coche en la puerta" }),
+    base("MÉNDEZ PASCUAL ISABEL", "Corolla Cross", "PABLO", { prep_dia: A1, entrega_fecha: H, entrega_hora: "16:30", fin_at: at(A1, "14:10"), wa_recordatorio: at(A1, "18:33"), accesorios: ["PROTECTOR DE ASIENTOS", "TORNILLOS ANTIRROBO"] }),
+    base("SANTOS IGLESIAS MARIO", "Yaris Cross", "ESPERANZA", { prep_dia: A1, entrega_fecha: H, entrega_hora: "18:00", fin_at: at(A1, "14:40"), wa_recordatorio: at(A1, "18:34"), notas: "Cliente con prisa: dejar el coche en la puerta" }),
     // mañana: se preparan hoy y hay que mandarles el recordatorio
     base("FUENTES LEÓN ANTONIO", "RAV4", "FRAN", { prep_dia: H, entrega_fecha: M, entrega_hora: "09:00", accesorios: ["BOLA DE REMOLQUE"], bola_homologar: true }),
     base("CABRERA ROJAS MARTA", "Corolla", "GEMA", { prep_dia: H, entrega_fecha: M, entrega_hora: "10:00", accesorios: ["CRISTALES OSCURECIDOS"] }),
@@ -590,10 +590,14 @@ async function crearSimulacion() {
     { tipo: "sustitutivo", manual: true, cliente: "SUSTITUTIVO · SIN ENTREGA", modelo: "Yaris", motor: "normal", motor_ok: true, bastidor: vin(), prep_dia: M },
     // taxis de Malaver
     { ...base("TAXI MALAVER 1", "Corolla Sedan", "MALAVER", { doc_permiso: null, matricula: null, telefono: null }), tipo: "taxi", taxi_cierre: true, taxi_or: true, prep_dia: H },
-    { ...base("TAXI MALAVER 2", "Corolla Sedan", "MALAVER", { doc_permiso: null, matricula: null, telefono: null }), tipo: "taxi", taxi_cierre: true, prep_dia: M2 }
+    { ...base("TAXI MALAVER 2", "Corolla Sedan", "MALAVER", { doc_permiso: null, matricula: null, telefono: null }), tipo: "taxi", taxi_cierre: true, prep_dia: M2 },
+    // taxi que entrego yo: ya lavado, esperando cita en Citas pendientes
+    { ...base("RUIZ TAXISTA JOSÉ", "Corolla Sedan", "MALAVER", { matricula: null, doc_permiso: null }), tipo: "taxi", taxi_cierre: true, taxi_or: true, prep_dia: A2, fin_at: at(A2, "11:30"), taxi_malaver: A1, taxi_vuelta: H, _yo: true }
   ];
   let hechos = 0;
-  for (const o of L) { if (o.fin_at && !o.fin_por) o.fin_por = quien(hechos); await db.crearCoche(o); hechos++; }
+  const yo = [];
+  for (const o of L) { const esYo = o._yo; delete o._yo; if (o.fin_at && !o.fin_por) o.fin_por = quien(hechos); const c = await db.crearCoche(o); if (esYo && c) yo.push(c.id); hechos++; }
+  if (yo.length) { const T = [...new Set([...(S.ajustes.taxiYo || []), ...yo])]; await db.guardarAjuste("taxiYo", T); S.ajustes.taxiYo = T; }
   return hechos;
 }
 // Mensajes claros para errores de la base de datos
@@ -666,7 +670,8 @@ async function webBandeja() {
   // Arriba: los que tienen OR y matrícula (por permiso o escrita a mano), porque hay que citarlos ya
   const listo = c => !!(c.doc_or && (c.doc_permiso || c.matricula)) && !sinEnt(c);
   // Demo, expo y sustitutivos sin entrega van en la misma lista (se ven en la columna Tipo); al terminarlos desaparecen
-  const L1 = L0.filter(c => c.tipo !== "taxi" && !esExpo(c) && !(sinEnt(c) && c.fin_at)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
+  const yo = new Set(S.ajustes.taxiYo || []);             // taxis que entrego yo: esperan aquí la cita
+  const L1 = L0.filter(c => (c.tipo !== "taxi" || yo.has(c.id)) && !esExpo(c) && !(sinEnt(c) && c.fin_at)).sort((a, b) => (listo(b) - listo(a)) || b.id - a.id);
   // Filtros por columna y orden al pulsar la cabecera
   const fil = S.bandFil || {}, ord = S.bandOrd;
   const L = L1.filter(c => Object.entries(fil).every(([k, v]) => !v || COLS_BAND[k].val(c) === v));
@@ -843,6 +848,15 @@ function porFileReader(f) { return new Promise((ok, ko) => { const r = new FileR
 function porEntrada(en) { return new Promise((ok, ko) => en ? en.file(f => f.arrayBuffer().then(ok, ko), ko) : ko(new Error("sin entrada"))); }
 const primeraBuena = ps => new Promise((ok, ko) => { let n = ps.length, err; ps.forEach(p => p.then(ok, e => { err = err || e; if (--n === 0) ko(err); })); });
 const leerYa = (fs, ents = []) => fs.map((f, i) => { const ps = [f.arrayBuffer(), porFileReader(f)]; if (ents[i]) ps.push(porEntrada(ents[i])); ps.forEach(p => p.catch(() => {})); return { name: f.name, tam: f.size, tipo: f.type, lectura: primeraBuena(ps) }; });
+// Una captura (por ejemplo de Toshiko) o una foto se convierte en un PDF de una página
+async function imagenAPdf(buf, tipo) {
+  const bmp = await createImageBitmap(new Blob([buf], { type: tipo || "image/png" })), cv = document.createElement("canvas");
+  cv.width = bmp.width; cv.height = bmp.height; const cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(bmp, 0, 0);
+  const png = new Uint8Array(await (await new Promise(r => cv.toBlob(r, "image/png"))).arrayBuffer());   // sin pérdida: se lee mejor
+  const { PDFDocument } = await pdfLib(), d = await PDFDocument.create(), im = await d.embedPng(png), k = 0.5;      // al leerla se amplía al doble
+  d.addPage([bmp.width * k, bmp.height * k]).drawImage(im, { x: 0, y: 0, width: bmp.width * k, height: bmp.height * k });
+  return (await d.save()).buffer;
+}
 // Abre un .zip en el navegador (sin librerías) y devuelve los PDF que contiene
 async function abrirZip(buf) {
   const v = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
@@ -869,6 +883,8 @@ async function procesarArchivos(lista) {
       if (b[0] === 0x50 && b[1] === 0x4B && b[2] === 0x03 && b[3] === 0x04) {          // ZIP: se abre y se leen los PDF de dentro
         const dentro = await abrirZip(buf); if (!dentro.length) hechos.push({ ok: false, nombre: f.name, txt: "El ZIP no tiene ningún PDF dentro." });
         dentro.forEach(x => files.push({ name: x.name, arrayBuffer: async () => x.buf.slice(0) }));
+      } else if ((b[0] === 0x89 && b[1] === 0x50) || (b[0] === 0xFF && b[1] === 0xD8) || /^image\//.test(f.tipo || "") || /\.(png|jpe?g|webp)$/i.test(f.name)) {   // captura o foto: se pasa a PDF y se lee como un escaneo
+        const pdf = await imagenAPdf(buf, f.tipo); files.push({ name: f.name.replace(/\.[a-z]+$/i, "") + ".pdf", arrayBuffer: async () => pdf.slice(0) });
       } else files.push({ name: f.name, arrayBuffer: async () => buf.slice(0) }); }
     catch (e) { console.error(e); hechos.push({ ok: false, nombre: f.name, txt: "No se pudo abrir. Guárdalo en el Escritorio y arrástralo desde allí." }); }
   }
@@ -1231,7 +1247,7 @@ async function copiarImg(m) { try { const b = await (await fetch(S.ajustes.imgs[
 const necesitaToma = c => !/corolla sedan|bz4x/i.test(c.modelo || "") && !(S.ajustes.sinToma || {})[c.id];
 const taxiOk = c => c.taxi_cierre && c.taxi_or && c.taxi_docu && (!necesitaToma(c) || c.taxi_toma);
 // Etapas de un taxi: cierre → (OR) → día de lavado (lo eliges tú) → lavado → Malaver rotula → lo entrega Malaver, o vuelve y lo entregas tú
-const etapaTaxi = c => c.entregado ? 6 : (c.taxi_vuelta || c.entrega_fecha) ? 5 : c.taxi_malaver ? 4 : c.fin_at ? 3 : c.prep_dia ? 2 : 1;
+const etapaTaxi = c => c.entregado ? 6 : (c.taxi_vuelta || c.entrega_fecha || (S.ajustes.taxiYo || []).includes(c.id)) ? 5 : c.taxi_malaver ? 4 : c.fin_at ? 3 : c.prep_dia ? 2 : 1;
 const ETAPAS_TAXI = { 1: ["Sin día de lavado", "Cuando quieras que se prepare, ponle día"], 2: ["En el lavadero", ""], 3: ["Lavado · listo para llevar a Malaver", ""], 4: ["En Malaver rotulando", "Lo entrega Malaver, o vuelve a la tienda y lo entregas tú"], 5: ["En la tienda · lo entrego yo", ""], 6: ["Entregados", ""] };
 async function webTaxis() {
   const TT = await db.cochesTaxi(), ent = !!S.taxiEnt, nEnt = TT.filter(c => c.entregado).length;
@@ -1253,7 +1269,7 @@ async function webTaxis() {
   const cuerpo = grupos.map(g => { const G = L.filter(c => etapaTaxi(c) === g).sort((a, b) => (a.prep_dia || a.creado_at || "").localeCompare(b.prep_dia || b.creado_at || "")); if (!G.length) return "";
     return `<div class="sec">${ETAPAS_TAXI[g][0]} · ${G.length}${ETAPAS_TAXI[g][1] ? ` <small style="text-transform:none;font-weight:500">— ${ETAPAS_TAXI[g][1]}</small>` : ""}</div><div class="day"><table>${cab}${G.map(fila).join("")}</table></div>`; }).join("");
   return `<div class="top"><h1>Taxis</h1><div class="acts2"><button class="ghost" data-a="taxiEnt">${ent ? "← Volver a taxis en curso" : `Taxis entregados (${nEnt})`}</button><button class="addb" data-a="taxiNuevo">+ Nuevo taxi (cierre económico)</button></div></div>
-  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí CIERRES, OR y DOCU</b> · arrástralos o pulsa (varios a la vez) · cada uno va solo a su taxi por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`}
+  ${ent ? "" : `<label class="drop peq" id="drop"><b>Sube aquí CIERRES, OR y DOCU</b> · arrástralos o pulsa (varios a la vez) · cada uno va solo a su taxi por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip,image/*" multiple style="display:none"></label>`}
   ${nt && !ent ? `<div class="remindbar" style="background:#fff7d6;border-color:#f0d877"><span><b>Recordatorio:</b> pedir la toma taquimétrica de ${nt} taxi${nt > 1 ? "s" : ""}.</span></div>` : ""}
   ${cuerpo || `<div class="empty"><b>${ent ? "Ningún taxi entregado todavía" : "No hay taxis en curso"}</b></div>`}`;
 }
@@ -1272,7 +1288,7 @@ function taxiYo(id) {
   modal(`<h2>Lo entrego yo</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}. Entra en tu Planning Entregas como una entrega normal.${c.fin_at ? " Como ya está lavado, el día anterior saldrá como SOLO REPASAR." : ""}</p>
   <div class="two"><div style="flex:1.4"><label>Día</label>${diaSel("yd", c.entrega_fecha || F.laborableSiguiente(F.hoy()))}</div><div style="flex:1"><label>Hora</label>${horaSel("yh", c.entrega_hora || "10:00")}</div></div>${mismoDia}
   <div class="note" id="yp" style="margin-bottom:10px"></div>
-  ${c.entrega_fecha ? `<button class="btn grey" style="width:100%;margin-bottom:8px" data-a="taxiSinCita">Quitar la cita</button>` : ""}${btns("Guardar", "guardarTaxiYo")}`, true); S._tid = id; avisoPrep("yd", "yp");
+  ${c.entrega_fecha ? `<button class="btn grey" style="width:100%;margin-bottom:8px" data-a="taxiSinCita">Quitar la cita</button>` : `<button class="btn grey" style="width:100%;margin-bottom:8px" data-a="taxiYoSinCita">Aún no tengo la cita · pasarlo a Citas pendientes</button>`}${btns("Guardar con esta cita", "guardarTaxiYo")}`, true); S._tid = id; avisoPrep("yd", "yp");
 }
 
 // ----- Homologaciones de bola de remolque -----
@@ -1529,7 +1545,7 @@ async function webHomo() {
 `}
     </div></div>`; };
   return `<div class="top"><h1>${hist ? "Historial de homologaciones" : "Homologaciones"}</h1>${hist ? "" : `<button class="addb" data-a="homoAnadir">+ Añadir coche</button>`}<button class="ghost" data-a="homoHist">${hist ? "← Volver a pendientes" : `Historial de homologaciones (${nHist})`}</button></div>
-  ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip" multiple style="display:none"></label>`}
+  ${hist ? "" : `<label class="drop peq" id="drop"><b>Sube aquí PERMISO y FICHA TÉCNICA</b> · arrástralos o pulsa · cada uno va solo a su coche por el bastidor<input type="file" id="fdrop" accept="application/pdf,.zip,application/zip,image/*" multiple style="display:none"></label>`}
   ${L.length ? L.map(tarjeta).join("") : hist ? `<div class="empty"><b>Todavía no hay homologaciones completadas</b></div>` : `<div class="empty"><b>No hay homologaciones pendientes</b>Cuando la OR diga «requiere homologación» o contestes «Sí» a «¿Se homologa la bola?», el coche aparecerá aquí</div>`}`;
 }
 
@@ -1570,7 +1586,7 @@ async function webAjustes() {
   const proxMie = (() => { let d = F.hoyReal(); while (F.diaSemana(d) !== "Miércoles") d = F.sumar(d, 1); return d; })();
   const simBox = `<div class="sec">Simulación</div><div class="item">${F.enSim()
     ? `<p><b>Estás en la simulación</b> (hoy es ${F.diaSemana(F.hoy()).toLowerCase()} ${F.corta(F.hoy())}). Solo se ven coches de prueba; tu trabajo real no se toca.</p>
-       <p>En el móvil de Manuel abre esta dirección y entra con su PIN:<br><b class="simurl">${esc(location.origin + location.pathname)}?sim=${F.fechaSim()}</b></p>
+       <p>En el móvil de Manuel Luque (o de otro compañero) abre esta dirección y entra con su PIN:<br><b class="simurl">${esc(location.origin + location.pathname)}?sim=${F.fechaSim()}</b></p>
        <div class="two"><button class="btn redf" data-a="crearSim">Crear coches de prueba</button><button class="btn grey" data-a="salirSim">Salir de la simulación</button></div>
        <p class="note">«Crear coches de prueba» borra los de prueba anteriores y pone unos nuevos: entregados hace 2 días, de hoy, de mañana y de pasado, por citar, taxis, demo y homologaciones.</p>`
     : `<p>Prueba la web y la app con coches inventados, como si fuera otro día. Tu trabajo real no se ve ni se toca.</p>
@@ -1714,7 +1730,11 @@ const A = {
     if (c.fin_at && !c.repaso_de) Object.assign(p, { repaso_de: c.prep_dia, fin_at: null, fin_por: null });
     if (c.taxi_malaver && !c.taxi_vuelta) p.taxi_vuelta = F.hoy();
     await intento(async () => { await db.cambiarCoche(S._tid, p); cerrar(); toast(`Cita el ${F.corta(f)}${p.repaso_de ? " · el día anterior SOLO REPASAR" : ""}`); render(); }); },
-  taxiSinCita: async () => { await intento(async () => { await db.cambiarCoche(S._tid, { entrega_fecha: null, entrega_hora: null }); cerrar(); render(); }); },
+  taxiYoSinCita: async () => { const c = S.cache.taxi.L.find(x => x.id === S._tid), L = [...new Set([...(S.ajustes.taxiYo || []), c.id])];
+    await intento(async () => { await db.guardarAjuste("taxiYo", L); S.ajustes.taxiYo = L; if (c.taxi_malaver && !c.taxi_vuelta) await db.cambiarCoche(c.id, { taxi_vuelta: F.hoy() });
+      cerrar(); toast("En Citas pendientes" + (c.fin_at ? " como ya lavado" : "") + " · cuando lo cites, el día anterior va al lavadero"); render(); }); },
+  taxiSinCita: async () => { const L = [...new Set([...(S.ajustes.taxiYo || []), S._tid])];
+    await intento(async () => { await db.cambiarCoche(S._tid, { entrega_fecha: null, entrega_hora: null }); await db.guardarAjuste("taxiYo", L); S.ajustes.taxiYo = L; cerrar(); toast("Cita quitada · vuelve a Citas pendientes"); render(); }); },
   taxiDia: e => { const c = S.cache.taxi.L.find(x => x.id === +e.dataset.id); S._tid = c.id;
     modal(`<h2>Día de lavado</h2><p>${esc(c.modelo)} · ${esc(c.cliente)}</p><label>Día</label>${diaSel("tdd", c.prep_dia && c.prep_dia >= F.hoy() ? c.prep_dia : F.laborable(F.hoy()) ? F.hoy() : F.laborableSiguiente(F.hoy()))}
     <label>Observaciones para los chicos (opcional)</label><input id="tdn" value="${esc(c.notas || "")}" placeholder="HACER 1º…"><div class="note" id="tdp" style="margin-bottom:10px"></div>
@@ -1856,8 +1876,8 @@ A.guardarSeg = async () => { const v = $("#so").value.trim(); if (v) await inten
 // Pegar con Ctrl+V adjuntos copiados (Outlook: clic derecho en el adjunto → Copiar)
 document.addEventListener("paste", e => {
   if (!["band", "plan"].includes(S.wview) || S.mode !== "w" || $("#modal").classList.contains("on")) return;
-  const fs = [...(e.clipboardData?.files || [])].filter(f => /\.(pdf|zip)$/i.test(f.name) || /pdf|zip/.test(f.type));
-  if (!fs.length) return toast("No he recibido ningún PDF al pegar");
+  const fs = [...(e.clipboardData?.files || [])].filter(f => /\.(pdf|zip|png|jpe?g|webp)$/i.test(f.name) || /pdf|zip|image\//.test(f.type));
+  if (!fs.length) return toast("No he recibido ningún PDF ni captura al pegar");
   e.preventDefault(); procesarArchivos(leerYa(fs));
 });
 document.addEventListener("dragenter", e => { if (e.target.closest && e.target.closest("#drop")) trabajadorOCR().catch(() => {}); });
@@ -1869,8 +1889,8 @@ document.addEventListener("drop", e => {
   // Outlook entrega el adjunto como archivo temporal: hay que leerlo YA, dentro de este mismo evento
   if (dt.items && dt.items.length) for (const it of dt.items) { if (it.kind === "file") { const en = it.webkitGetAsEntry ? it.webkitGetAsEntry() : null; const f = it.getAsFile(); if (f) { fs.push(f); ents.push(en); } } }
   if (!fs.length) fs.push(...dt.files);
-  const ok = fs.map((f, i) => /\.(pdf|zip)$/i.test(f.name) || /pdf|zip/.test(f.type) ? i : -1).filter(i => i >= 0);
-  if (!ok.length) return toast(fs.length ? "Solo se aceptan PDF o ZIP" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
+  const ok = fs.map((f, i) => /\.(pdf|zip|png|jpe?g|webp)$/i.test(f.name) || /pdf|zip|image\//.test(f.type) ? i : -1).filter(i => i >= 0);
+  if (!ok.length) return toast(fs.length ? "Solo se aceptan PDF, ZIP o capturas (imágenes)" : "No ha llegado ningún archivo. Prueba a arrastrar el adjunto otra vez.");
   procesarArchivos(leerYa(ok.map(i => fs[i]), ok.map(i => ents[i])));
 });
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => { S.view = b.dataset.v; S.cur = null; render(); scrollTo(0, 0); });

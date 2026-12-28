@@ -8,7 +8,7 @@ from auth.users u
 join (values
   ('miguel@preentregas.app',   'Miguel Martínez',  'MM', 'admin'),
   ('edu@preentregas.app',      'Edu Sandino',      'ES', 'seguros'),
-  ('manuel@preentregas.app',   'Manuel',           'M',  'prep'),
+  ('manuel@preentregas.app',   'Manuel Luque',     'ML', 'prep'),
   ('afranco@preentregas.app',  'Antonio Franco',   'AF', 'prep'),
   ('david@preentregas.app',    'David Rete',       'DR', 'prep'),
   ('agarrido@preentregas.app', 'Antonio Garrido',  'AG', 'prep')
